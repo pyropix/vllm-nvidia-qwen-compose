@@ -45,6 +45,7 @@ cmd_reset_metrics() {
     fi
   fi
   clear_run_target
-  compose --profile '*' down --volumes --remove-orphans
+  # Without profiles this is monitoring only; the Hermes gateway stays up.
+  compose down --volumes --remove-orphans
   echo "Metrics history deleted. The next start begins with an empty history."
 }

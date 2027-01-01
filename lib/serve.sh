@@ -3,6 +3,7 @@
 # Sourced by vllm-serve.sh.
 require_defined SCRIPT_DIR load_env compose get_service check_registry_env check_downloaded || return 1
 require_defined write_run_target clear_run_target running_service || return 1
+require_defined hermes_check hermes_follow || return 1
 
 # Print the Service that stop and logs act on: the running one, which may
 # differ from the selection, else the selected one.
@@ -21,6 +22,7 @@ cmd_start() {
   load_env
   check_registry_env
   check_downloaded
+  hermes_check
   local service
   service="$(get_service)"
   if compose --profile "${service}" ps "${service}" --status running --format '{{.Service}}' | grep -q "^${service}$"; then
@@ -41,6 +43,7 @@ cmd_start() {
   fi
   write_run_target
   compose --profile "${service}" up --detach --remove-orphans
+  hermes_follow "${MODEL_ID}"
 }
 
 cmd_logs() {
@@ -51,7 +54,8 @@ cmd_logs() {
 }
 
 # Stop vLLM, keeping Prometheus and Grafana up so the finished Run stays
-# browsable; --all takes monitoring down too (metrics history is kept).
+# browsable, and the Hermes gateway so its sessions stay readable; --all takes
+# them down too (metrics history and sessions are kept).
 cmd_stop() {
   load_env
   local service all=""
@@ -59,7 +63,7 @@ cmd_stop() {
   service="$(active_service)"
   clear_run_target
   if [[ -n "${all}" ]]; then
-    compose --profile "${service}" down --remove-orphans
+    compose --profile hermes-gateway --profile "${service}" down --remove-orphans
   else
     compose --profile "${service}" rm --stop --force "${service}"
   fi

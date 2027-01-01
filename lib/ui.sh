@@ -59,8 +59,8 @@ Run without a command for an interactive menu.
 
 $(term_paint bold "Serve")
   start          Pull the image and start the selected model (replaces a running one)
-  stop           Stop vLLM; Prometheus and Grafana keep running
-                   --all   stop them too (metrics history is kept)
+  stop           Stop vLLM; Prometheus, Grafana and the Hermes gateway keep running
+                   --all   stop them too (metrics history and sessions are kept)
   ready          Check whether vLLM answers requests
                    --wait  poll until it does
                  (result on stdout, progress and "not ready" on stderr)

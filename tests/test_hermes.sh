@@ -141,6 +141,75 @@ test_no_reasoning_levels_without_a_map() {
   assert_managed '.agent.reasoning_overrides["nvidia/Qwen-A"]' high
 }
 
+# turn_on_gateway: as after an earlier 'hermes on', with a fresh log.
+turn_on_gateway() {
+  run_script hermes on
+  : >"${STUB_LOG}"
+}
+
+test_start_includes_gateway_when_on() {
+  fake_complete_download
+  turn_on_gateway
+  run_script start
+  assert_status 0
+  assert_log_contains "--profile ${SVC_A} up --detach"
+  assert_log_contains "--profile ${GATEWAY} up --detach --no-deps ${GATEWAY}"
+  assert_managed .model.default "nvidia/Qwen-A"
+}
+
+test_start_leaves_gateway_alone_when_off() {
+  fake_complete_download
+  run_script start
+  assert_status 0
+  assert_log_lacks "${GATEWAY}"
+}
+
+test_start_refuses_without_password() {
+  fake_complete_download
+  turn_on_gateway
+  rm "${SANDBOX}/.env.hermes"
+  run_script start
+  assert_status 1
+  assert_out_contains "hermes on"
+  assert_log_lacks "docker"
+}
+
+test_start_survives_gateway_failure() {
+  fake_complete_download
+  turn_on_gateway
+  local step
+  for step in " pull ${GATEWAY}" " up --detach --no-deps"; do
+    : >"${STUB_LOG}"
+    export STUB_DOCKER_FAIL="${step}"
+    run_script start
+    assert_status 0
+    assert_out_contains "Warning: the Hermes gateway did not start"
+    assert_log_contains "--profile ${SVC_A} up --detach"
+  done
+}
+
+test_stop_keeps_gateway_and_stop_all_removes_it() {
+  echo "${SVC_A}" >"${STUB_DOCKER_PS}"
+  turn_on_gateway
+  run_script stop
+  assert_status 0
+  assert_log_lacks "${GATEWAY}"
+  # Also one that was turned off behind the script's back.
+  sed -i '/^HERMES_GATEWAY=/d' "${SANDBOX}/.env.vllm"
+  run_script stop --all
+  assert_status 0
+  assert_log_contains "--profile ${GATEWAY} --profile ${SVC_A} down --remove-orphans"
+}
+
+# It deletes metrics only; a profile of '*' would take the gateway down.
+test_reset_metrics_keeps_gateway() {
+  turn_on_gateway
+  run_script reset-metrics --yes
+  assert_status 0
+  assert_log_contains "down --volumes"
+  assert_log_lacks "--profile * down"
+}
+
 test_unknown_subcommand() {
   run_script hermes bogus
   assert_status 1

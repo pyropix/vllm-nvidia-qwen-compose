@@ -72,6 +72,24 @@ hermes_up() {
     compose --profile hermes-gateway up --detach --no-deps hermes-gateway
 }
 
+# Refuse a start that would bring up the gateway without a sign-in.
+hermes_check() {
+  [[ -n "${HERMES_GATEWAY:-}" ]] || return 0
+  hermes_has_password && return
+  echo "Error: the Hermes gateway is on but has no password in ${HERMES_ENV_FILE}." >&2
+  echo "Run $(basename "$0") hermes on to create one, or hermes off." >&2
+  return 1
+}
+
+# hermes_follow MODEL_ID: bring the gateway along with a started Service. It is
+# optional, so its failure is only a warning.
+hermes_follow() {
+  [[ -n "${HERMES_GATEWAY:-}" ]] || return 0
+  hermes_up "$1" && return
+  echo "Warning: the Hermes gateway did not start; vLLM is not affected." >&2
+  echo "Try again with $(basename "$0") hermes on." >&2
+}
+
 hermes_on() {
   local service owner=""
   service="$(running_service)"
