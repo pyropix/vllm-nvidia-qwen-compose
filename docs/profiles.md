@@ -36,13 +36,13 @@ The Qwen3.6 services also pass the mounted custom chat template with `--chat-tem
 
 ### Qwen4-35B-A3B
 
-The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. **It is not yet verified on a DGX Spark.** The flags are based on a standalone launch script that served another checkpoint. Unlike that script, the service uses `0.55` instead of `0.8` for GPU memory utilization, the registry context window instead of `--max-model-len auto`, a nightly image tag that can be pulled, and offline mode. The memory figures are estimates from file sizes.
+The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. The flags are based on a standalone launch script that served another checkpoint. Unlike that script, the service uses `0.55` instead of `0.8` for GPU memory utilization, the registry context window instead of `--max-model-len auto`, a nightly image tag that can be pulled, and offline mode.
 
 - **Image:** pinned to `eugr/spark-vllm:nightly-20270101`, so that Runs don't differ because the image changed. It has no `vllm serve` entrypoint, so the command starts with `vllm serve`.
 - **Flags:** `--load-format instanttensor --kv-cache-dtype fp8 --max-num-seqs 4 --max-num-batched-tokens 4096`, `--tokenizer-mode`, `--reasoning-parser` and `--tool-call-parser` all `qwen4`, and `--compilation-config` with `cudagraph_mode` `FULL_AND_PIECEWISE`. Speculation uses the model's built-in MTP layer with 3 tokens, so there is no Draft model. Unlike the other services, it does not pass `--enable-chunked-prefill` or `--enable-prefix-caching`, and its MTP config sets no `moe_backend`.
 - **Defaults:** no sampling override, chat-template arguments or custom chat template, so the model's own defaults apply.
 - **Offline:** `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision. `VLLM_USE_RUST_FRONTEND=0` is carried over from the launch script.
-- **Memory budget:** `--gpu-memory-utilization 0.55` is about 67 GiB of 121 GiB. The n-gram table (about 19 GiB) is offloaded to CPU memory. If it stays outside that budget, about 35 GiB is left, which gives room to run the Hermes agent in parallel. Run only the agent and point it at this service, not a second vLLM.
+- **Memory budget:** `--gpu-memory-utilization 0.55` is about 67 GiB of 121 GiB. The n-gram table (about 19 GiB, estimated from file sizes) is offloaded to CPU memory. On a DGX Spark, `free -g` showed 45 of 121 GiB available with the service ready and idle after a few short requests (8 GiB used before the start), which should leave room to run the Hermes agent in parallel. This was not measured under load. Run only the agent and point it at this service, not a second vLLM.
 - **Benchmarks:** NVIDIA's model card reports scores at or near the BF16 base model. They were measured on four GB300 GPUs with a BF16 KV cache and no MTP, so they don't describe this setup.
 
 ## Chat template fix
