@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# Require module: the source-time guard the other lib/*.sh modules call.
+# Require module: the source-time guard the other lib/*.sh modules call
+# (except lib/term.sh, which needs nothing and is shared with setup-cli.sh).
 # Sourced by vllm-serve.sh before every other module.
 
 # require_defined NAME...: succeed if every NAME is a defined function or a set

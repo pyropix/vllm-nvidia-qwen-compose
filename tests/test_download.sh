@@ -419,7 +419,7 @@ test_status_download_only_safetensors_mixed_with_regular_file_complete() {
   # file before the blob symlink, or this test does not check that it is skipped.
   echo weights >"${snapshot}/a-regular.safetensors"
   run_script status
-  assert_out_contains "nvidia/Qwen-A  complete"
+  assert_download_row "nvidia/Qwen-A" "complete"
 }
 
 # Required files: config.json in every repo; a tokenizer in Model ID repos only.

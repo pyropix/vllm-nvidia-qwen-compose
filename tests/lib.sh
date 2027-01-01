@@ -31,12 +31,14 @@ sandbox_new() {
   export STUB_CURL_FAIL_TIMES=""
   export STUB_CURL_CALLS="${SANDBOX}/curl-calls"
   export STUB_HF_FAIL=""
+  export STUB_DOCKER_FAIL=""
   mkdir -p "${HOME}/.local"
   : >"${STUB_LOG}"
   : >"${STUB_DOCKER_PS}"
   : >"${STUB_DOCKER_LOGS}"
   : >"${STUB_CURL_OUT}"
   cp "${REPO_DIR}/vllm-serve.sh" "${SANDBOX}/vllm-serve.sh"
+  cp "${REPO_DIR}/setup-cli.sh" "${SANDBOX}/setup-cli.sh"
   cp -r "${REPO_DIR}/lib" "${SANDBOX}/lib"
   cat >"${SANDBOX}/models.json" <<'JSON'
 [
@@ -179,6 +181,17 @@ assert_status() {
 
 assert_out_contains() {
   [[ "${OUT}" == *"$1"* ]] || fail "output lacks '$1'. Output: ${OUT}"
+}
+
+# The models table has a row "$1 ... $2" (Model ID, then its Download state).
+assert_download_row() {
+  local row
+  row="$(grep -E "^  $1 +[0-9KM-]+ +" <<<"${OUT}" || true)"
+  [[ "${row}" == *"  $2" ]] || fail "no row '$1 ... $2'. Output: ${OUT}"
+}
+
+assert_out_lacks() {
+  [[ "${OUT}" != *"$1"* ]] || fail "output has unexpected '$1'. Output: ${OUT}"
 }
 
 assert_log_contains() {

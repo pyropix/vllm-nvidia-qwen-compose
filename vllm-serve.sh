@@ -10,6 +10,8 @@ TARGETS_FILE="${SCRIPT_DIR}/monitoring/targets/vllm.json"
 # comes after the modules it requires.
 # shellcheck source=lib/require.sh
 source "${SCRIPT_DIR}/lib/require.sh"
+# shellcheck source=lib/term.sh
+source "${SCRIPT_DIR}/lib/term.sh"
 # shellcheck source=lib/registry.sh
 source "${SCRIPT_DIR}/lib/registry.sh"
 # shellcheck source=lib/runtime.sh
@@ -41,5 +43,5 @@ case "${1:-}" in
   unlink)         cmd_unlink ;;
   help|--help|-h) usage ;;
   "")             menu ;;
-  *)              echo "Unknown command: $1" >&2; usage >&2; exit 1 ;;
+  *)              echo "Unknown command: $1" >&2; TERM_COLOR="" usage >&2; exit 1 ;;
 esac

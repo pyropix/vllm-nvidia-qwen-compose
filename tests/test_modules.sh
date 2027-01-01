@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Module dependencies: each lib/*.sh guards itself with require_defined (from
+# Module dependencies: each lib/*.sh (but lib/term.sh, which has none) guards itself with require_defined (from
 # lib/require.sh), listing what it takes from the dispatcher and the other
 # modules. These tests hold the guards to the code and the dispatcher's
 # source order to the guards.
@@ -82,6 +82,8 @@ test_require_defined_names_module_and_missing() {
 test_every_module_has_a_guard() {
   local module
   while IFS= read -r module; do
+    # Depends on nothing, and setup-cli.sh sources it without lib/require.sh.
+    [[ "${module}" == lib/term.sh ]] && continue
     grep -q '^require_defined .* || return 1$' "${REPO_DIR}/${module}" \
       || fail "${module} has no 'require_defined ... || return 1' line"
   done < <(dispatcher_modules)

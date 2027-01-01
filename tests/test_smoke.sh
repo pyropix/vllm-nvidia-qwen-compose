@@ -19,7 +19,7 @@ test_unknown_command() {
 test_menu_quits_on_q() {
   run_script --stdin $'q\n'
   assert_status 0
-  assert_out_contains "vLLM management"
+  assert_out_contains "q) quit"
 }
 
 test_status_no_container() {
@@ -157,6 +157,31 @@ test_logs_follows_service() {
   assert_log_contains "logs ${SVC_A} --follow"
 }
 
+# A failed docker compose ps is not "none running".
+test_status_reports_docker_failure() {
+  export STUB_DOCKER_FAIL=" ps "
+  run_script status
+  assert_status 0
+  assert_out_contains "unknown (docker compose failed)"
+}
+
+test_stop_fails_when_docker_fails() {
+  export STUB_DOCKER_FAIL=" ps "
+  run_script stop
+  [[ "${STATUS}" != 0 ]] || fail "stop succeeded without knowing what runs"
+  assert_log_lacks "rm --stop"
+}
+
+# stop and logs act on the running Service, also when another one is selected.
+test_stop_and_logs_target_running_service_not_selection() {
+  echo "${SVC_B}" >"${STUB_DOCKER_PS}"
+  run_script stop
+  assert_status 0
+  assert_log_contains "--profile ${SVC_B} rm --stop --force ${SVC_B}"
+  run_script logs
+  assert_log_contains "logs ${SVC_B} --follow"
+}
+
 test_logs_passes_container_output_through() {
   printf 'engine started\nlistening on :8000\n' >"${STUB_DOCKER_LOGS}"
   run_script logs
@@ -192,6 +217,16 @@ test_start_removes_other_variants() {
   assert_log_contains "$(compose_prefix) --profile * rm --stop --force ${SVC_B}"
 }
 
+# Switching: a failed pull leaves the running Service up.
+test_start_pulls_before_stopping_other_service() {
+  fake_complete_download
+  echo "${SVC_B}" >"${STUB_DOCKER_PS}"
+  export STUB_DOCKER_FAIL=" pull"
+  run_script start
+  [[ "${STATUS}" != 0 ]] || fail "start succeeded after a failed pull"
+  assert_log_lacks "rm --stop"
+}
+
 test_stop_compose_args() {
   run_script stop
   assert_status 0
@@ -208,7 +243,7 @@ test_logs_compose_args() {
 test_status_compose_args() {
   run_script status
   assert_status 0
-  assert_log_contains "$(compose_prefix) --profile * ps --status running --format {{.Service}}"
+  assert_log_contains "$(compose_prefix) --profile * ps --status running --status restarting --format {{.Service}}"
 }
 
 test_ready_when_vllm_answers() {
