@@ -5,7 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 /**
  * Project provider extension: registers the local vLLM OpenAI-compatible
  * endpoint (see docker-compose.yml, port 8000, host networking) as provider
- * "vllm". Model IDs and context windows are read from the repo root models.json so
+ * "vllm-qwen". Model IDs and context windows are read from the repo root models.json so
  * this stays in sync with the compose profiles.
  */
 
