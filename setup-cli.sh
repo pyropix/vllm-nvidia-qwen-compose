@@ -11,6 +11,14 @@ HF_CLI_BIN="${HOME}/.local/bin/hf"
 HF_CLI_DIR="${HF_HOME:+${HF_HOME}/cli}"
 HF_CLI_DIR="${HF_CLI_DIR:-${HOME}/.hf-cli}"
 
+# Succeed if hf, pi or jq is installed.
+tool_installed() {
+  case "$1" in
+    hf) [[ -x "${HF_CLI_BIN}" ]] ;;
+    *)  command -v "$1" &>/dev/null ;;
+  esac
+}
+
 ## Hugging Face CLI
 # Source: https://huggingface.co/docs/huggingface_hub/en/guides/cli
 
@@ -27,7 +35,7 @@ cmd_hf_with_transformers() {
 }
 
 cmd_hf_check() {
-  if [[ -x "${HF_CLI_BIN}" ]]; then
+  if tool_installed hf; then
     echo "hf CLI found at ${HF_CLI_BIN}"
     "${HF_CLI_BIN}" version
   else
@@ -50,7 +58,7 @@ cmd_pi_install() {
 }
 
 cmd_pi_check() {
-  if command -v pi &>/dev/null; then
+  if tool_installed pi; then
     echo "pi agent CLI found"
     pi --version
   else
@@ -74,7 +82,7 @@ cmd_jq_install() {
 }
 
 cmd_jq_check() {
-  if command -v jq &>/dev/null; then
+  if tool_installed jq; then
     echo "jq found"
     jq --version
   else
@@ -105,21 +113,24 @@ $(term_paint bold "pi agent CLI (pi): coding agent for the local server")
 $(term_paint bold "jq: reads models.json, required by vllm-serve.sh")
   jq-install            Install jq via apt (asks for your sudo password)
   jq-check              Show whether jq is installed, and its version
+
+  help                  Show this help (also --help, -h)
 USAGE
 }
 
-# Print the installed version of hf, pi or jq (empty when not installed).
+# Print the version of hf, pi or jq (empty when not installed).
 tool_version() {
   local version=""
+  tool_installed "$1" || return 0
   case "$1" in
-    hf) [[ ! -x "${HF_CLI_BIN}" ]] || version="$("${HF_CLI_BIN}" version 2>/dev/null)" || version="unknown version" ;;
-    pi) ! command -v pi &>/dev/null || version="$(pi --version 2>/dev/null)" || version="unknown version" ;;
-    jq) ! command -v jq &>/dev/null || version="$(jq --version 2>/dev/null)" || version="unknown version" ;;
+    hf) version="$("${HF_CLI_BIN}" version 2>/dev/null)" || version="" ;;
+    *)  version="$("$1" --version 2>/dev/null)" || version="" ;;
   esac
   # "version=2.9.0" (hf) and "jq-1.7" become plain numbers.
   version="${version%%$'\n'*}"
   version="${version#version=}"
-  echo "${version#jq-}"
+  version="${version#jq-}"
+  echo "${version:-unknown version}"
 }
 
 # print_tool_row NUMBER TOOL PURPOSE
@@ -139,42 +150,57 @@ confirm_uninstall() {
   fi
 }
 
+menu_hf_uninstall() { confirm_uninstall "${HF_CLI_BIN} and ${HF_CLI_DIR}" cmd_hf_uninstall; }
+menu_pi_uninstall() { confirm_uninstall "the pi agent CLI (keeps ~/.pi config)" cmd_pi_uninstall; }
+
 # Show one tool and the actions that apply to it. Returns to the tool list
 # after an action. Exits at end of input: a failure status would need a || in
 # the caller, which would turn errexit off for every action (see term_run).
 tool_menu() {
-  local tool="$1" version
+  local tool="$1" version state="not installed" i
+  # KEY TEXT FUNCTION for each action; the only list of them.
+  local actions=() row=()
   version="$(tool_version "${tool}")"
+  [[ -z "${version}" ]] || state="already installed"
   echo ""
   echo "$(term_paint bold "${tool}")  ${version:-not installed}"
   echo ""
-  case "${tool}:${version:+installed}" in
-    hf:)          term_menu_row "" i "install" t "install with transformers" b "back" ;;
-    hf:installed) term_menu_row "" r "reinstall" t "add transformers" u "uninstall" b "back" ;;
-    pi:)          term_menu_row "" i "install" b "back" ;;
-    pi:installed) term_menu_row "" r "update" u "uninstall" b "back" ;;
-    jq:)          term_menu_row "" i "install with apt (sudo)" b "back" ;;
-    jq:installed) echo "  Nothing to do: apt keeps jq up to date."; return 0 ;;
+  case "${tool}:${state}" in
+    "hf:not installed")
+      actions=(i "install" cmd_hf_install t "install with transformers" cmd_hf_with_transformers) ;;
+    "hf:already installed")
+      actions=(r "reinstall" cmd_hf_reinstall t "reinstall with transformers" cmd_hf_with_transformers
+        u "uninstall" menu_hf_uninstall) ;;
+    "pi:not installed")
+      actions=(i "install" cmd_pi_install) ;;
+    "pi:already installed")
+      actions=(p "update" cmd_pi_update u "uninstall" menu_pi_uninstall) ;;
+    "jq:not installed")
+      actions=(i "install with apt (sudo)" cmd_jq_install) ;;
+    "jq:already installed")
+      echo "  Nothing to do: apt keeps jq up to date."
+      return 0 ;;
   esac
+  for (( i = 0; i < ${#actions[@]}; i += 3 )); do row+=("${actions[i]}" "${actions[i + 1]}"); done
+  term_menu_row "" "${row[@]}" b "back"
   echo ""
   while true; do
     term_read_choice "> " || exit 0
-    case "${tool}:${version:+installed}:${REPLY,,}" in
-      hf::i)           term_run cmd_hf_install ;;
-      hf:*:t)          term_run cmd_hf_with_transformers ;;
-      hf:installed:r)  term_run cmd_hf_reinstall ;;
-      hf:installed:u)  term_run confirm_uninstall "${HF_CLI_BIN} and ${HF_CLI_DIR}" cmd_hf_uninstall ;;
-      pi::i)           term_run cmd_pi_install ;;
-      pi:installed:r)  term_run cmd_pi_update ;;
-      pi:installed:u)  term_run confirm_uninstall "the pi agent CLI (keeps ~/.pi config)" cmd_pi_uninstall ;;
-      jq::i)           term_run cmd_jq_install ;;
-      *:b|*:q)         return 0 ;;
-      *:)              continue ;;
-      *)               echo "Unknown choice: ${REPLY}"; continue ;;
+    for (( i = 0; i < ${#actions[@]}; i += 3 )); do
+      if [[ "${REPLY,,}" == "${actions[i]}" ]]; then
+        term_run "${actions[i + 2]}"
+        # A new install may be at a path bash has not looked up yet.
+        hash -r
+        return 0
+      fi
+    done
+    case "${REPLY,,}" in
+      "")         ;;
+      b|q)        return 0 ;;
+      # Keys of the other actions, which need the tool in the other state.
+      [ipru])     echo "Not possible: ${tool} is ${state}." ;;
+      *)          echo "Unknown choice: ${REPLY}" ;;
     esac
-    # A new install may be at a path bash has not looked up yet.
-    hash -r
-    return 0
   done
 }
 
@@ -214,5 +240,5 @@ case "${1:-}" in
   jq-check)             cmd_jq_check ;;
   help|--help|-h)       usage ;;
   "")                   menu ;;
-  *)                    echo "Unknown command: $1" >&2; usage >&2; exit 1 ;;
+  *)                    echo "Unknown command: $1" >&2; TERM_COLOR="" usage >&2; exit 1 ;;
 esac

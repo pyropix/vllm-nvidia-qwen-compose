@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Module dependencies: each lib/*.sh guards itself with require_defined (from
+# Module dependencies: each lib/*.sh (but lib/term.sh, which has none) guards itself with require_defined (from
 # lib/require.sh), listing what it takes from the dispatcher and the other
 # modules. These tests hold the guards to the code and the dispatcher's
 # source order to the guards.

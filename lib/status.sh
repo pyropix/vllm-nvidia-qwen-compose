@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Readiness and status module: the vLLM URL, the /v1/models ready check,
 # running-service detection and status rendering. Sourced by vllm-serve.sh.
-require_defined ENV_FILE MODELS_FILE load_env compose download_state || return 1
+require_defined load_env compose download_state || return 1
 require_defined registry_load registry_ids registry_draft registry_context registry_lookup_service || return 1
 require_defined term_paint || return 1
 
@@ -30,13 +30,24 @@ ready_summary() {
   fi
 }
 
-# Print the running vLLM services (one per line).
+# Print the running vLLM services (one per line). A crash-looping container
+# ("restarting") counts: it holds the Service and has to be stopped. Fails when
+# docker compose does, so that callers don't mistake that for "none running".
 running_vllm_services() {
-  local svc
+  local svc services
+  services="$(compose --profile '*' ps --status running --status restarting --format '{{.Service}}')" || return 1
   while IFS= read -r svc; do
     [[ "${svc}" == vllm-* ]] && echo "${svc}"
-  done < <(compose --profile '*' ps --status running --format '{{.Service}}')
+  done <<<"${services}"
   return 0
+}
+
+# Print the running vLLM Service (the first, should there be several; empty
+# when none runs). Fails when docker compose does.
+running_service() {
+  local services
+  services="$(running_vllm_services)" || return 1
+  echo "${services%%$'\n'*}"
 }
 
 # Print one "label  value" row of the status table.
@@ -75,42 +86,67 @@ selected_entry() {
   echo "${MODEL_ID:-}${MODEL_VARIANT:+:${MODEL_VARIANT}}"
 }
 
-# print_models_table [--numbered] ENTRY...: one aligned row per entry with its
-# context window and Download state. --numbered adds the numbers to choose by
-# and marks the selected and the running entry.
-print_models_table() {
-  local numbered="" entry width=5 number=0 state marks running="" selected="" svc
-  if [[ "$1" == "--numbered" ]]; then
-    numbered=1
-    shift
-    selected="$(selected_entry)"
-    while IFS= read -r svc; do
-      [[ -z "${svc}" ]] || running+="$(service_entry "${svc}")"$'\n'
-    done <<<"$(running_vllm_services)"
-  fi
+# Print the width of the Model ID column for the given entries.
+model_column_width() {
+  local entry width=8
   for entry in "$@"; do
     (( ${#entry} <= width )) || width=${#entry}
   done
-  term_paint dim "$(printf '  %s%-*s  %-7s  %s' "${numbered:+    }" "${width}" "Model" "Context" "Download")"
+  echo "${width}"
+}
+
+# print_model_header INDENT WIDTH
+print_model_header() {
+  term_paint dim "$(printf '%s%-*s  %-7s  %s' "$1" "$2" "Model ID" "Context" "Download")"
   echo ""
+}
+
+# print_model_cells WIDTH ENTRY: the Model ID and Context window cells of a row.
+print_model_cells() {
+  printf '%-*s  %-7s  ' "$1" "$2" "$(format_tokens "$(registry_context "${2%%:*}")")"
+}
+
+# Print the Download state of every Model ID, with what is missing.
+print_downloads() {
+  local ids=() id width state style
+  mapfile -t ids < <(registry_ids)
+  width="$(model_column_width "${ids[@]}")"
+  print_model_header "  " "${width}"
+  for id in "${ids[@]}"; do
+    state="$(download_state "${id}")"
+    style=warn
+    [[ "${state}" != complete ]] || style=good
+    printf '  '
+    print_model_cells "${width}" "${id}"
+    term_paint "${style}" "${state}"
+    echo ""
+  done
+}
+
+# print_model_choices ENTRY...: one numbered row per entry to choose from, with
+# the selected and the running one marked.
+print_model_choices() {
+  local entry width number=0 marks running="" selected services svc
+  selected="$(selected_entry)"
+  # Without an answer from Docker the list only lacks its "running" mark.
+  services="$(running_vllm_services)" || services=""
+  while IFS= read -r svc; do
+    [[ -z "${svc}" ]] || running+="$(service_entry "${svc}")"$'\n'
+  done <<<"${services}"
+  width="$(model_column_width "$@")"
+  print_model_header "      " "${width}"
   for entry in "$@"; do
     number=$((number + 1))
-    [[ -z "${numbered}" ]] || printf '  %s ' "$(term_paint key "$(printf '%2d)' "${number}")")"
-    [[ -n "${numbered}" ]] || printf '  '
-    printf '%-*s  %-7s  ' "${width}" "${entry}" "$(format_tokens "$(registry_context "${entry%%:*}")")"
-    state="$(download_state "${entry%%:*}")"
-    if [[ "${state}" == complete ]]; then
-      term_paint good "${state}"
-    elif [[ -n "${numbered}" ]]; then
-      term_paint warn "incomplete"
+    printf '  %s ' "$(term_paint key "$(printf '%2d)' "${number}")")"
+    print_model_cells "${width}" "${entry}"
+    if [[ "$(download_state "${entry%%:*}")" == complete ]]; then
+      term_paint good "complete"
     else
-      term_paint warn "${state}"
+      term_paint warn "incomplete"
     fi
     marks=""
-    if [[ -n "${numbered}" ]]; then
-      [[ "${entry}" != "${selected}" ]] || marks="selected"
-      [[ $'\n'"${running}" != *$'\n'"${entry}"$'\n'* ]] || marks+="${marks:+, }running"
-    fi
+    [[ "${entry}" != "${selected}" ]] || marks="selected"
+    [[ $'\n'"${running}" != *$'\n'"${entry}"$'\n'* ]] || marks+="${marks:+, }running"
     echo "${marks:+  <- ${marks}}"
   done
 }
@@ -118,29 +154,30 @@ print_models_table() {
 cmd_status() {
   load_env
   registry_load
-  local selected draft="" context="" download="-"
+  local selected draft="" download="-"
   selected="$(selected_entry)"
   # Draft and Download both come from the registry, not from a possibly stale .env.vllm.
   if [[ -n "${MODEL_ID:-}" ]]; then
     draft="$(registry_draft "${MODEL_ID}")"
-    context="$(registry_context "${MODEL_ID}")"
     download="$(download_state "${MODEL_ID}")"
   fi
   echo ""
   term_paint bold "Running"
   echo ""
   local running svc entry
-  running="$(running_vllm_services)"
-  if [[ -z "${running}" ]]; then
-    status_row "Container" "none running"
+  if ! running="$(running_vllm_services)"; then
+    status_row "Service" "unknown (docker compose failed)"
+  elif [[ -z "${running}" ]]; then
+    status_row "Service" "none running"
   else
     while IFS= read -r svc; do
       entry="$(service_entry "${svc}")"
-      status_row "Model" "${entry}"
-      status_row "Container" "${svc}"
+      status_row "Service" "${svc}"
+      # The Selected section below names the Model ID when it is the same.
       if [[ "${entry}" == "${selected}" ]]; then
         status_row "Selected" "yes"
       else
+        status_row "Model ID" "${entry}"
         status_row "Selected" "no (differs from selection)"
       fi
     done <<<"${running}"
@@ -151,16 +188,13 @@ cmd_status() {
   echo ""
   term_paint bold "Selected"
   echo ""
-  status_row "Model" "${selected:--}"
+  status_row "Model ID" "${selected:--}"
   status_row "Draft" "${draft:--}"
-  status_row "Context" "$(format_tokens "${context}")"
   status_row "Download" "${download}"
   echo ""
   term_paint bold "Downloads"
   echo ""
-  local ids=()
-  mapfile -t ids < <(registry_ids)
-  print_models_table "${ids[@]}"
+  print_downloads
   echo ""
 }
 

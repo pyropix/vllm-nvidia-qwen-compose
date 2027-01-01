@@ -43,5 +43,5 @@ case "${1:-}" in
   unlink)         cmd_unlink ;;
   help|--help|-h) usage ;;
   "")             menu ;;
-  *)              echo "Unknown command: $1" >&2; usage >&2; exit 1 ;;
+  *)              echo "Unknown command: $1" >&2; TERM_COLOR="" usage >&2; exit 1 ;;
 esac

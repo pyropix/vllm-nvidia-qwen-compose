@@ -22,6 +22,7 @@ Runs Qwen3.x and Qwen4 models as an OpenAI-compatible inference server with [vLL
 3. Pick a model variant and start the server. Run `./vllm-serve.sh` without arguments for an interactive menu.
 
    ```bash
+   ./vllm-serve.sh select    # pick the model variant
    ./vllm-serve.sh download  # download model weights
    ./vllm-serve.sh start     # pull image and start the container
    ```
@@ -43,6 +44,8 @@ curl http://localhost:8000/v1/chat/completions \
     "max_tokens": 64
   }'
 ```
+
+`./vllm-serve.sh stop` and `logs` act on the running model, even if you have selected another one since.
 
 `./vllm-serve.sh pi` starts the pi agent against the local server. You can also run `pi --model ${MODEL_ID}` directly.
 

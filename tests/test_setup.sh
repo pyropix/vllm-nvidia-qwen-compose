@@ -72,6 +72,21 @@ test_tool_menu_offers_what_applies() {
   assert_out_lacks "i) install"
 }
 
+test_inapplicable_key_explains_why() {
+  run_setup $'1\nu\nb\nq\n'
+  assert_out_contains "Not possible: hf is not installed."
+  fake_hf
+  run_setup $'1\ni\nb\nq\n'
+  assert_out_contains "Not possible: hf is already installed."
+}
+
+test_installed_tool_without_version_output_is_installed() {
+  fake_hf
+  printf '#!/bin/sh\n' >"${HOME}/.local/bin/hf"
+  run_setup $'q\n'
+  assert_out_contains "1) hf    unknown version"
+}
+
 # The stub curl prints the "install script" that setup-cli.sh pipes to bash.
 test_menu_install_runs_and_returns_to_menu() {
   echo 'echo installer ran' >"${STUB_CURL_OUT}"

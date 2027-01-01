@@ -2,15 +2,16 @@
 # Serve module: start, stop and logs of the vLLM container.
 # Sourced by vllm-serve.sh.
 require_defined SCRIPT_DIR load_env compose get_service check_registry_env check_downloaded || return 1
-require_defined write_run_target clear_run_target running_vllm_services || return 1
+require_defined write_run_target clear_run_target running_service || return 1
 
 # Print the Service that stop and logs act on: the running one, which may
 # differ from the selection, else the selected one.
 active_service() {
   local running
-  running="$(running_vllm_services)"
+  # Explicit: bash drops errexit inside the callers' $(active_service).
+  running="$(running_service)" || return 1
   if [[ -n "${running}" ]]; then
-    echo "${running%%$'\n'*}"
+    echo "${running}"
   else
     get_service
   fi
@@ -27,6 +28,8 @@ cmd_start() {
     echo "Stop it first with $(basename "$0") stop." >&2
     return 1
   fi
+  # Before stopping another Service, so that a failed pull leaves it running.
+  compose --profile "${service}" pull
   # All variants bind host port 8000, so only one can run at a time.
   local other others=()
   while IFS= read -r other; do
@@ -36,7 +39,6 @@ cmd_start() {
     echo "Stopping other variants: ${others[*]}"
     compose --profile '*' rm --stop --force "${others[@]}"
   fi
-  compose --profile "${service}" pull
   write_run_target
   compose --profile "${service}" up --detach --remove-orphans
 }

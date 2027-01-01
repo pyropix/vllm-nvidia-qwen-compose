@@ -168,6 +168,15 @@ test_menu_when_other_model_runs_offers_switch() {
   assert_out_lacks "p) pi agent"
 }
 
+test_menu_reports_docker_failure() {
+  fake_complete_download
+  export STUB_DOCKER_FAIL=" ps "
+  run_script --stdin $'q\n'
+  assert_status 0
+  assert_out_contains "state unknown"
+  assert_out_lacks "s) start"
+}
+
 test_menu_without_selection() {
   sed -i 's|^MODEL_ID=.*|MODEL_ID=|' "${SANDBOX}/.env.vllm"
   run_script --stdin $'q\n'

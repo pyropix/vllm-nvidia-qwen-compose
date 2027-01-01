@@ -3,8 +3,8 @@
 # Sourced by vllm-serve.sh.
 require_defined ENV_FILE VLLM_ADDR load_env set_env_var link_path || return 1
 require_defined registry_load registry_parse_entry registry_draft registry_context || return 1
-require_defined download_state query_models running_vllm_services || return 1
-require_defined format_tokens service_entry selected_entry print_models_table || return 1
+require_defined download_state query_models running_service || return 1
+require_defined format_tokens service_entry selected_entry print_model_choices || return 1
 require_defined term_paint term_menu_row term_read_choice term_run || return 1
 require_defined cmd_status cmd_download cmd_start cmd_logs cmd_ready cmd_stop || return 1
 require_defined cmd_reset_metrics cmd_pi cmd_link cmd_unlink || return 1
@@ -19,7 +19,7 @@ cmd_select() {
   local entry="" model_id variant draft context
   # shellcheck disable=SC2154 # models is filled by registry_load
   local count="${#models[@]}"
-  print_models_table --numbered "${models[@]}"
+  print_model_choices "${models[@]}"
   echo ""
   while [[ -z "${entry}" ]]; do
     if ! term_read_choice "Number (1-${count}), or q to cancel: "; then
@@ -63,6 +63,7 @@ $(term_paint bold "Serve")
                    --all   stop them too (metrics history is kept)
   ready          Check whether vLLM answers requests
                    --wait  poll until it does
+                 (result on stdout, progress and "not ready" on stderr)
   logs           Follow the container logs
   pi             Launch the pi agent on the local vLLM server
 
@@ -76,6 +77,7 @@ $(term_paint bold "Maintenance")
                    --yes   skip the confirmation
   link           Make 'vllm-serve' available in ~/.local/bin
   unlink         Remove it again
+  help           Show this help (also --help, -h)
 
 $(term_paint bold "Typical first use")
   ${name} select && ${name} download && ${name} start && ${name} ready --wait
@@ -84,11 +86,11 @@ USAGE
 
 # Print the menu header and the choices that apply to the current state.
 print_menu() {
-  local selected running entry="" ready="" complete=""
+  local selected running entry="" ready="" complete="" unknown=""
   local serve=() model=(m "change model")
   selected="$(selected_entry)"
-  running="$(running_vllm_services)"
-  [[ -z "${running}" ]] || entry="$(service_entry "${running%%$'\n'*}")"
+  running="$(running_service)" || unknown=1
+  [[ -z "${running}" ]] || entry="$(service_entry "${running}")"
   [[ -z "${running}" ]] || ! query_models >/dev/null || ready=1
   if [[ -n "${MODEL_ID:-}" ]]; then
     if [[ "$(download_state "${MODEL_ID}")" == complete ]]; then
@@ -104,6 +106,8 @@ print_menu() {
     echo "  $(term_paint good "● ready")  ${entry}  $(term_paint dim "http://${VLLM_ADDR}/v1")"
   elif [[ -n "${running}" ]]; then
     echo "  $(term_paint warn "● starting")  ${entry}"
+  elif [[ -n "${unknown}" ]]; then
+    echo "  $(term_paint warn "? state unknown: Docker did not answer")"
   else
     echo "  $(term_paint dim "○ stopped")"
   fi
@@ -114,7 +118,7 @@ print_menu() {
   fi
   echo ""
 
-  if [[ -n "${selected}" && -n "${complete}" && "${entry}" != "${selected}" ]]; then
+  if [[ -z "${unknown}" && -n "${selected}" && -n "${complete}" && "${entry}" != "${selected}" ]]; then
     if [[ -n "${running}" ]]; then serve+=(s "switch to selected"); else serve+=(s "start"); fi
   fi
   [[ -z "${running}" ]] || serve+=(t "stop")
