@@ -13,6 +13,7 @@ OpenAI-compatible API: `http://localhost:8000`. Quickstart: `README.md`; launch 
 
 - Conventional commits: `type(scope): description` (feat, fix, chore, docs, refactor, test, perf)
 - Do NOT add an author to commit messages
+- Work on each issue in its own worktree; the main checkout may be in use by another session.
 
 ## Agent skills
 
