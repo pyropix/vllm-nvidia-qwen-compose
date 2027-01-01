@@ -120,6 +120,27 @@ test_off_removes_container_and_keeps_password_and_state() {
   [[ -e "${HOME}/.hermes-vllm/state.db" ]] || fail "state removed"
 }
 
+test_reasoning_levels_follow_the_thinking_level_map() {
+  jq 'map(if .id == "unsloth/Qwen-B" then .thinkingLevelMap = {"off": "none", "minimal": null, "medium": null, "xhigh": "xhigh"} else . end)' \
+    "${SANDBOX}/models.json" >"${SANDBOX}/m.json"
+  mv "${SANDBOX}/m.json" "${SANDBOX}/models.json"
+  echo "${SVC_B}" >"${STUB_DOCKER_PS}"
+  run_script hermes on
+  assert_status 0
+  assert_managed '.providers.vllm.models["unsloth/Qwen-B"].reasoning_efforts | join(" ")' "low high xhigh"
+  # Per Model ID, so that other providers keep their own default.
+  assert_managed '.agent.reasoning_overrides | to_entries | map("\(.key)=\(.value)") | join(" ")' "unsloth/Qwen-B=high"
+  assert_managed '.agent | has("reasoning_effort")' false
+}
+
+test_no_reasoning_levels_without_a_map() {
+  echo "${SVC_A}" >"${STUB_DOCKER_PS}"
+  run_script hermes on
+  assert_status 0
+  assert_managed '.providers.vllm.models["nvidia/Qwen-A"] | has("reasoning_efforts")' false
+  assert_managed '.agent.reasoning_overrides["nvidia/Qwen-A"]' high
+}
+
 test_unknown_subcommand() {
   run_script hermes bogus
   assert_status 1

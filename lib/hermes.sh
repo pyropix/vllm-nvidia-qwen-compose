@@ -21,7 +21,7 @@ hermes_ensure_password() {
   # Restrict the file before the password goes in.
   touch "${HERMES_ENV_FILE}"
   chmod 600 "${HERMES_ENV_FILE}"
-  # $a\ ends the last line, should it lack its newline.
+  # shellcheck disable=SC1003 # $a\ ends the last line, should it lack its newline.
   sed -i -e '/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=/d' -e '$a\' "${HERMES_ENV_FILE}"
   grep -q '^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=.' "${HERMES_ENV_FILE}" \
     || echo "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin" >>"${HERMES_ENV_FILE}"
@@ -33,16 +33,24 @@ hermes_ensure_password() {
 
 # hermes_write_config MODEL_ID: generate the managed config, whose keys win
 # over Hermes' own config.yaml (ADR 0006). JSON is valid YAML.
+# Hermes' default effort is medium, which not every Service accepts. So declare
+# the levels the thinkingLevelMap allows, and ask for high for this Model ID only.
 hermes_write_config() {
   require_jq
   local tmp="${HERMES_CONFIG_FILE}.tmp"
   mkdir -p "$(dirname "${HERMES_CONFIG_FILE}")" || return 1
   jq --arg id "$1" --arg url "http://${VLLM_ADDR}/v1" --argjson port "${HERMES_PORT}" '
     .[] | select(.id == $id)
+    | .thinkingLevelMap as $map
     | {context_length: .context, supports_vision: true} as $model
+    | (if $map == null then {} else {reasoning_efforts: (
+          ["minimal", "low", "medium", "high"]
+          | map(select(. as $level | ($map | has($level) | not) or $map[$level] != null))
+          | . + (if $map.xhigh then ["xhigh"] else [] end))} end) as $efforts
     | {
         model: ({default: $id, provider: "custom:vllm", base_url: $url} + $model),
-        providers: {vllm: {name: "vllm", base_url: $url, api_key: "vllm", models: {($id): $model}}},
+        providers: {vllm: {name: "vllm", base_url: $url, api_key: "vllm", models: {($id): ($model + $efforts)}}},
+        agent: {reasoning_overrides: {($id): "high"}},
         webapp: {enabled: true, host: "0.0.0.0", port: $port}
       }' "${MODELS_FILE}" >"${tmp}" || return 1
   mv "${tmp}" "${HERMES_CONFIG_FILE}"
@@ -56,7 +64,7 @@ hermes_up() {
   hermes_write_config "$1" || return 1
   # Created here, or Docker would create it owned by root. Hermes keeps API keys
   # in it.
-  mkdir -p -m 700 "${HOME}/.hermes-vllm" || return 1
+  [[ -d "${HOME}/.hermes-vllm" ]] || mkdir -m 700 "${HOME}/.hermes-vllm" || return 1
   # Compose doesn't notice a changed file, but it does notice this variable.
   revision="$(sha256sum <"${HERMES_CONFIG_FILE}")" || return 1
   compose --profile hermes-gateway pull hermes-gateway || return 1
