@@ -181,6 +181,17 @@ assert_out_contains() {
   [[ "${OUT}" == *"$1"* ]] || fail "output lacks '$1'. Output: ${OUT}"
 }
 
+# The models table has a row "$1 ... $2" (Model ID, then its Download state).
+assert_download_row() {
+  local row
+  row="$(grep -E "^  $1 +[0-9KM-]+ +" <<<"${OUT}" || true)"
+  [[ "${row}" == *"  $2" ]] || fail "no row '$1 ... $2'. Output: ${OUT}"
+}
+
+assert_out_lacks() {
+  [[ "${OUT}" != *"$1"* ]] || fail "output has unexpected '$1'. Output: ${OUT}"
+}
+
 assert_log_contains() {
   [[ "$(stub_log)" == *"$1"* ]] || fail "stub log lacks '$1'. Log: $(stub_log)"
 }

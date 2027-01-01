@@ -10,6 +10,8 @@ TARGETS_FILE="${SCRIPT_DIR}/monitoring/targets/vllm.json"
 # comes after the modules it requires.
 # shellcheck source=lib/require.sh
 source "${SCRIPT_DIR}/lib/require.sh"
+# shellcheck source=lib/term.sh
+source "${SCRIPT_DIR}/lib/term.sh"
 # shellcheck source=lib/registry.sh
 source "${SCRIPT_DIR}/lib/registry.sh"
 # shellcheck source=lib/runtime.sh

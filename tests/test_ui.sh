@@ -103,8 +103,31 @@ test_menu_stop_routes_to_cmd_stop() {
 test_menu_select_routes_to_cmd_select() {
   run_script --stdin $'2\n3\nq\n'
   assert_status 0
-  assert_out_contains "Select the model to download and serve:"
+  assert_out_contains "Select the model to download and serve"
   assert_env "MODEL_ID=unsloth/Qwen-B"
+}
+
+test_select_cancel_keeps_env() {
+  local before
+  before="$(cat "${SANDBOX}/.env.vllm")"
+  run_script --stdin $'q\n' select
+  assert_status 1
+  assert_out_contains "Cancelled"
+  [[ "$(cat "${SANDBOX}/.env.vllm")" == "${before}" ]] || fail ".env.vllm changed"
+}
+
+test_select_marks_selected_running_and_incomplete() {
+  fake_complete_download
+  echo "${SVC_A_FAST}" >"${STUB_DOCKER_PS}"
+  run_script --stdin $'q\n' select
+  grep -qE '1\) nvidia/Qwen-A +1001 +complete  <- selected$' <<<"${OUT}" || fail "selected not marked. Output: ${OUT}"
+  grep -qE '2\) nvidia/Qwen-A:fast +1001 +complete  <- running$' <<<"${OUT}" || fail "running not marked. Output: ${OUT}"
+  grep -qE '3\) unsloth/Qwen-B +1002 +incomplete$' <<<"${OUT}" || fail "incomplete not shown. Output: ${OUT}"
+}
+
+test_piped_output_has_no_colour_codes() {
+  run_script status
+  assert_out_lacks $'\e['
 }
 
 run_tests

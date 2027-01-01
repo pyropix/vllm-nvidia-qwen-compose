@@ -1,8 +1,10 @@
 # shellcheck shell=bash
-# UI module: the select and main menus and the usage text.
+# UI module: the model picker, the main menu and the usage text.
 # Sourced by vllm-serve.sh.
 require_defined ENV_FILE load_env set_env_var || return 1
 require_defined registry_load registry_parse_entry registry_draft registry_context || return 1
+require_defined format_tokens print_models_table || return 1
+require_defined term_paint term_read_choice || return 1
 require_defined cmd_status cmd_download cmd_start cmd_logs cmd_ready cmd_stop || return 1
 require_defined cmd_reset_metrics cmd_pi cmd_link cmd_unlink || return 1
 
@@ -10,19 +12,30 @@ cmd_select() {
   load_env
   registry_load
   echo ""
-  echo "Select the model to download and serve:"
+  term_paint bold "Select the model to download and serve"
+  echo ""
   echo ""
   local entry="" model_id variant draft context
   # shellcheck disable=SC2154 # models is filled by registry_load
-  select entry in "${models[@]}"; do
-    [[ -n "${entry}" ]] && break
-    echo "Invalid selection. Enter a number between 1 and ${#models[@]}."
+  local count="${#models[@]}"
+  print_models_table --numbered "${models[@]}"
+  echo ""
+  while [[ -z "${entry}" ]]; do
+    if ! term_read_choice "Number (1-${count}), or q to cancel: "; then
+      echo "Error: No model selected (end of input); ${ENV_FILE} unchanged." >&2
+      return 1
+    fi
+    if [[ "${REPLY,,}" == q ]]; then
+      echo "Cancelled; selection unchanged."
+      return 1
+    fi
+    # At most 3 digits, and 10# so that "08" is not read as octal.
+    if [[ "${REPLY}" =~ ^[0-9]{1,3}$ ]] && (( 10#${REPLY} >= 1 && 10#${REPLY} <= count )); then
+      entry="${models[10#${REPLY} - 1]}"
+    else
+      echo "Invalid selection. Enter a number between 1 and ${count}."
+    fi
   done
-  # select ends without a choice when stdin closes.
-  if [[ -z "${entry}" ]]; then
-    echo "Error: No model selected (end of input); ${ENV_FILE} unchanged." >&2
-    return 1
-  fi
   registry_parse_entry "${entry}"
   model_id="${ENTRY_MODEL_ID}"
   variant="${ENTRY_VARIANT}"
@@ -32,27 +45,40 @@ cmd_select() {
   set_env_var MODEL_VARIANT "${variant}"
   set_env_var DRAFT_MODEL_ID "${draft}"
   set_env_var MAX_MODEL_LEN "${context}"
-  echo "Updated ${ENV_FILE} with MODEL_ID=${model_id} MODEL_VARIANT=${variant} DRAFT_MODEL_ID=${draft} MAX_MODEL_LEN=${context}"
+  echo "Selected ${entry} (context $(format_tokens "${context}")${draft:+, Draft model ${draft}})."
 }
 
 usage() {
-  echo "Usage: $(basename "$0") [status|select|download|start|logs|ready|stop|reset-metrics|pi|link|unlink]"
-  echo ""
-  echo "  status    Show selected model/variant/Draft, every Model ID's Download state and the running container"
-  echo "  select    Pick model variant and write to .env.vllm"
-  echo "  download  Login to HF and download model weights (and Draft model)"
-  echo "  start     Pull image and start the vLLM container"
-  echo "  logs      Tail the running container logs"
-  echo "  ready     Check if vLLM answers GET /v1/models (--wait: poll until it does)"
-  echo "            (result to stdout; progress and \"not ready\" to stderr)"
-  echo "  stop      Stop and remove the vLLM container; Prometheus and Grafana keep running"
-  echo "            (--all: stop them too; metrics history is kept)"
-  echo "  reset-metrics  Delete all metrics history (--yes: skip the prompt; refused while vLLM runs)"
-  echo "  pi        Launch pi agent pointed at the local vLLM server"
-  echo "  link      Symlink this script as 'vllm-serve' in ~/.local/bin"
-  echo "  unlink    Remove the 'vllm-serve' symlink from ~/.local/bin"
-  echo ""
-  echo "Run without arguments for an interactive menu."
+  local name
+  name="$(basename "$0")"
+  cat <<USAGE
+Usage: ${name} [command]
+
+Run without a command for an interactive menu.
+
+$(term_paint bold "Serve")
+  start          Pull the image and start the selected model (replaces a running one)
+  stop           Stop vLLM; Prometheus and Grafana keep running
+                   --all   stop them too (metrics history is kept)
+  ready          Check whether vLLM answers requests
+                   --wait  poll until it does
+  logs           Follow the container logs
+  pi             Launch the pi agent on the local vLLM server
+
+$(term_paint bold "Model")
+  select         Pick the model to serve (saved in .env.vllm)
+  download       Download the selected model (and its Draft model)
+  status         Show what is running, selected and downloaded
+
+$(term_paint bold "Maintenance")
+  reset-metrics  Delete all metrics history (refused while vLLM runs)
+                   --yes   skip the confirmation
+  link           Make 'vllm-serve' available in ~/.local/bin
+  unlink         Remove it again
+
+$(term_paint bold "Typical first use")
+  ${name} select && ${name} download && ${name} start && ${name} ready --wait
+USAGE
 }
 
 menu() {

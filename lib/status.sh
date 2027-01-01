@@ -3,6 +3,7 @@
 # running-service detection and status rendering. Sourced by vllm-serve.sh.
 require_defined ENV_FILE MODELS_FILE load_env compose download_state || return 1
 require_defined registry_load registry_ids registry_draft registry_context registry_lookup_service || return 1
+require_defined term_paint || return 1
 
 # host:port vLLM listens on; all variants share it. The shell scripts take it from here.
 VLLM_ADDR="localhost:8000"
@@ -44,60 +45,122 @@ status_row() {
   printf "  %-10s %s\n" "$1" "$2"
 }
 
+# Print a token count in short form: 262144 is "256K", 1048576 is "1M".
+format_tokens() {
+  local n="${1:-0}"
+  if (( n > 0 && n % 1048576 == 0 )); then
+    echo "$((n / 1048576))M"
+  elif (( n > 0 && n % 1024 == 0 )); then
+    echo "$((n / 1024))K"
+  else
+    echo "${1:--}"
+  fi
+}
+
+# Print the "MODEL_ID[:variant]" entry a Service belongs to, or the Service
+# name when the registry does not list it.
+service_entry() {
+  local owner model_id variant
+  owner="$(registry_lookup_service "$1")"
+  if [[ -z "${owner}" ]]; then
+    echo "$1 (not in models.json)"
+    return
+  fi
+  IFS=$'\t' read -r model_id variant <<<"${owner}"
+  echo "${model_id}${variant:+:${variant}}"
+}
+
+# Print the selected "MODEL_ID[:variant]" entry (empty without a selection).
+selected_entry() {
+  echo "${MODEL_ID:-}${MODEL_VARIANT:+:${MODEL_VARIANT}}"
+}
+
+# print_models_table [--numbered] ENTRY...: one aligned row per entry with its
+# context window and Download state. --numbered adds the numbers to choose by
+# and marks the selected and the running entry.
+print_models_table() {
+  local numbered="" entry width=5 number=0 state marks running="" selected="" svc
+  if [[ "$1" == "--numbered" ]]; then
+    numbered=1
+    shift
+    selected="$(selected_entry)"
+    while IFS= read -r svc; do
+      [[ -z "${svc}" ]] || running+="$(service_entry "${svc}")"$'\n'
+    done <<<"$(running_vllm_services)"
+  fi
+  for entry in "$@"; do
+    (( ${#entry} <= width )) || width=${#entry}
+  done
+  term_paint dim "$(printf '  %s%-*s  %-7s  %s' "${numbered:+    }" "${width}" "Model" "Context" "Download")"
+  echo ""
+  for entry in "$@"; do
+    number=$((number + 1))
+    [[ -z "${numbered}" ]] || printf '  %s ' "$(term_paint key "$(printf '%2d)' "${number}")")"
+    [[ -n "${numbered}" ]] || printf '  '
+    printf '%-*s  %-7s  ' "${width}" "${entry}" "$(format_tokens "$(registry_context "${entry%%:*}")")"
+    state="$(download_state "${entry%%:*}")"
+    if [[ "${state}" == complete ]]; then
+      term_paint good "${state}"
+    elif [[ -n "${numbered}" ]]; then
+      term_paint warn "incomplete"
+    else
+      term_paint warn "${state}"
+    fi
+    marks=""
+    if [[ -n "${numbered}" ]]; then
+      [[ "${entry}" != "${selected}" ]] || marks="selected"
+      [[ $'\n'"${running}" != *$'\n'"${entry}"$'\n'* ]] || marks+="${marks:+, }running"
+    fi
+    echo "${marks:+  <- ${marks}}"
+  done
+}
+
 cmd_status() {
   load_env
   registry_load
-  echo ""
-  echo "Selected (${ENV_FILE})"
-  status_row "Model" "${MODEL_ID:--}"
-  status_row "Variant" "${MODEL_VARIANT:--}"
+  local selected draft="" context="" download="-"
+  selected="$(selected_entry)"
   # Draft and Download both come from the registry, not from a possibly stale .env.vllm.
-  local draft="" context="" download="-"
   if [[ -n "${MODEL_ID:-}" ]]; then
     draft="$(registry_draft "${MODEL_ID}")"
     context="$(registry_context "${MODEL_ID}")"
     download="$(download_state "${MODEL_ID}")"
   fi
+  echo ""
+  term_paint bold "Running"
+  echo ""
+  local running svc entry
+  running="$(running_vllm_services)"
+  if [[ -z "${running}" ]]; then
+    status_row "Container" "none running"
+  else
+    while IFS= read -r svc; do
+      entry="$(service_entry "${svc}")"
+      status_row "Model" "${entry}"
+      status_row "Container" "${svc}"
+      if [[ "${entry}" == "${selected}" ]]; then
+        status_row "Selected" "yes"
+      else
+        status_row "Selected" "no (differs from selection)"
+      fi
+    done <<<"${running}"
+    # All variants share host port 8000, so one readiness line covers them.
+    status_row "Ready" "$(ready_summary)"
+    status_row "API" "http://${VLLM_ADDR}/v1"
+  fi
+  echo ""
+  term_paint bold "Selected"
+  echo ""
+  status_row "Model" "${selected:--}"
   status_row "Draft" "${draft:--}"
-  status_row "Context" "${context:--}"
+  status_row "Context" "$(format_tokens "${context}")"
   status_row "Download" "${download}"
   echo ""
-  echo "Downloads (all Model IDs in ${MODELS_FILE})"
-  local id
-  while IFS= read -r id; do
-    # Unaligned: the Model ID, then two spaces, then its Download state.
-    printf "  %s  %s\n" "${id}" "$(download_state "${id}")"
-  done < <(registry_ids)
+  term_paint bold "Downloads"
   echo ""
-  echo "Running"
-  local running=() svc model_id variant owner
-  while IFS= read -r svc; do
-    running+=("${svc}")
-  done < <(running_vllm_services)
-  if (( ${#running[@]} == 0 )); then
-    status_row "Container" "none running"
-    echo ""
-    return
-  fi
-  for svc in "${running[@]}"; do
-    owner="$(registry_lookup_service "${svc}")"
-    if [[ -z "${owner}" ]]; then
-      status_row "Container" "${svc} (not in models.json)"
-      continue
-    fi
-    IFS=$'\t' read -r model_id variant <<<"${owner}"
-    status_row "Container" "${svc}"
-    status_row "Model" "${model_id}"
-    status_row "Variant" "${variant:--}"
-    status_row "Draft" "$(registry_draft "${model_id}")"
-    if [[ "${model_id}" == "${MODEL_ID:-}" && "${variant}" == "${MODEL_VARIANT:-}" ]]; then
-      status_row "Selected" "yes"
-    else
-      status_row "Selected" "no (differs from selection)"
-    fi
-  done
-  # All variants share host port 8000, so one readiness line covers them.
-  status_row "Ready" "$(ready_summary)"
+  local ids=()
+  mapfile -t ids < <(registry_ids)
+  print_models_table "${ids[@]}"
   echo ""
 }
 

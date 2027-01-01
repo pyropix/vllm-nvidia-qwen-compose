@@ -66,9 +66,9 @@ test_status_lists_mixed_downloads_of_every_model_id() {
   fake_download unsloth/Qwen-B
   run_script status
   assert_status 0
-  assert_out_contains "nvidia/Qwen-A  incomplete (missing: z-lab/Draft-A)"
-  assert_out_contains "unsloth/Qwen-B  complete"
-  assert_out_contains "unsloth/Qwen-C  incomplete (missing: unsloth/Qwen-C z-lab/Draft-A)"
+  assert_download_row "nvidia/Qwen-A" "incomplete (missing: z-lab/Draft-A)"
+  assert_download_row "unsloth/Qwen-B" "complete"
+  assert_download_row "unsloth/Qwen-C" "incomplete (missing: unsloth/Qwen-C z-lab/Draft-A)"
 }
 
 test_status_shared_draft_completes_every_model_id_using_it() {
@@ -76,9 +76,9 @@ test_status_shared_draft_completes_every_model_id_using_it() {
   fake_download unsloth/Qwen-C
   fake_download z-lab/Draft-A
   run_script status
-  assert_out_contains "nvidia/Qwen-A  complete"
-  assert_out_contains "unsloth/Qwen-B  incomplete (missing: unsloth/Qwen-B)"
-  assert_out_contains "unsloth/Qwen-C  complete"
+  assert_download_row "nvidia/Qwen-A" "complete"
+  assert_download_row "unsloth/Qwen-B" "incomplete (missing: unsloth/Qwen-B)"
+  assert_download_row "unsloth/Qwen-C" "complete"
 }
 
 # An interrupted download of one Model ID does not mark the others incomplete.
@@ -88,8 +88,8 @@ test_status_interrupted_download_only_affects_its_model_id() {
   fake_download unsloth/Qwen-B
   touch "$(fake_repo_dir unsloth/Qwen-B)/blobs/w.incomplete"
   run_script status
-  assert_out_contains "nvidia/Qwen-A  complete"
-  assert_out_contains "unsloth/Qwen-B  incomplete (missing: unsloth/Qwen-B)"
+  assert_download_row "nvidia/Qwen-A" "complete"
+  assert_download_row "unsloth/Qwen-B" "incomplete (missing: unsloth/Qwen-B)"
 }
 
 test_cmd_ready_lists_models_when_ready() {
@@ -159,16 +159,16 @@ test_status_lists_download_state_of_every_model_id() {
   run_script status
   assert_status 0
   assert_out_contains "Downloads"
-  assert_out_contains "nvidia/Qwen-A  complete"
-  assert_out_contains "unsloth/Qwen-B  complete"
-  assert_out_contains "unsloth/Qwen-C  incomplete (missing: unsloth/Qwen-C)"
+  assert_download_row "nvidia/Qwen-A" "complete"
+  assert_download_row "unsloth/Qwen-B" "complete"
+  assert_download_row "unsloth/Qwen-C" "incomplete (missing: unsloth/Qwen-C)"
 }
 
 test_status_lists_incomplete_downloads_with_selected_model_complete() {
   fake_complete_download
   run_script status
-  assert_out_contains "nvidia/Qwen-A  complete"
-  assert_out_contains "unsloth/Qwen-B  incomplete (missing: unsloth/Qwen-B)"
+  assert_download_row "nvidia/Qwen-A" "complete"
+  assert_download_row "unsloth/Qwen-B" "incomplete (missing: unsloth/Qwen-B)"
 }
 
 test_status_lists_downloads_without_selected_model() {
@@ -176,8 +176,8 @@ test_status_lists_downloads_without_selected_model() {
   fake_download unsloth/Qwen-B
   run_script status
   assert_status 0
-  assert_out_contains "unsloth/Qwen-B  complete"
-  assert_out_contains "nvidia/Qwen-A  incomplete"
+  assert_download_row "unsloth/Qwen-B" "complete"
+  assert_download_row "nvidia/Qwen-A" "incomplete (missing: nvidia/Qwen-A z-lab/Draft-A)"
 }
 
 test_status_lists_each_model_id_once_despite_variants() {
