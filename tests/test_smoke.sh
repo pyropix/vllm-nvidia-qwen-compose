@@ -157,6 +157,16 @@ test_logs_follows_service() {
   assert_log_contains "logs ${SVC_A} --follow"
 }
 
+# stop and logs act on the running Service, also when another one is selected.
+test_stop_and_logs_target_running_service_not_selection() {
+  echo "${SVC_B}" >"${STUB_DOCKER_PS}"
+  run_script stop
+  assert_status 0
+  assert_log_contains "--profile ${SVC_B} rm --stop --force ${SVC_B}"
+  run_script logs
+  assert_log_contains "logs ${SVC_B} --follow"
+}
+
 test_logs_passes_container_output_through() {
   printf 'engine started\nlistening on :8000\n' >"${STUB_DOCKER_LOGS}"
   run_script logs
