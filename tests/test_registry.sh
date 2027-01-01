@@ -47,6 +47,16 @@ test_lookup_draft_and_context() {
   [[ -z "$(registry_context nope/Unknown)" ]] || fail "unknown context should be empty"
 }
 
+# The example pi settings copy each thinking level map from the registry.
+test_thinking_level_map_copies_match() {
+  local filter='map({(.id): .thinkingLevelMap}) | add'
+  local registry settings
+  registry="$(jq -S "${filter}" "${REPO_DIR}/models.json")"
+  settings="$(jq -S ".providers[\"vllm-qwen\"].models | ${filter}" "${REPO_DIR}/settings/.pi/agent/models.json")"
+  [[ "${registry}" == "${settings}" ]] \
+    || fail "registry: ${registry} settings: ${settings}"
+}
+
 test_parse_entry_without_variant() {
   use_registry
   registry_parse_entry "unsloth/Qwen-B"

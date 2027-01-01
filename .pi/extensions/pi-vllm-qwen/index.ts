@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
 /**
  * Project provider extension: registers the local vLLM OpenAI-compatible
  * endpoint (see docker-compose.yml, port 8000, host networking) as provider
- * "vllm-qwen". Model IDs and context windows are read from the repo root models.json so
- * this stays in sync with the compose profiles.
+ * "vllm-qwen". Model IDs, context windows and thinking level maps are read from the repo
+ * root models.json so this stays in sync with the compose profiles.
  */
 
 const BASE_URL = "http://localhost:8000/v1";
@@ -16,6 +16,8 @@ const MAX_TOKENS = 32768;
 interface RepoModelEntry {
   id: string;
   context: number;
+  // Only for Model IDs whose Service rejects some of pi's thinking levels.
+  thinkingLevelMap?: ProviderModelConfig["thinkingLevelMap"];
 }
 
 function repoRoot(): string {
@@ -42,11 +44,12 @@ export default function (pi: ExtensionAPI) {
     baseUrl: BASE_URL,
     apiKey: "vllm", // dummy key; vLLM does not authenticate
     api: "openai-completions",
-    models: loadModels().map(({ id, context }) => ({
+    models: loadModels().map(({ id, context, thinkingLevelMap }) => ({
       id,
       name: id,
       input: ["text", "image"] as ("text" | "image")[],
       reasoning: true,
+      thinkingLevelMap,
       contextWindow: context,
       maxTokens: MAX_TOKENS,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
