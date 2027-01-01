@@ -10,6 +10,8 @@
 
 **Selection**: The Model ID, optionally with a Variant, chosen to be served next, written `MODEL_ID[:variant]`. The running Service can differ from it: a new Selection takes effect at the next start, while stopping and following logs act on the running Service.
 
+**Hermes gateway**: The optional agent backend that runs alongside a Service, uses that Service's Model ID and Context window as its default model, and accepts Hermes Desktop connections. It is not itself a Service, because it serves no Model ID. It outlives a Run: without a running Service its sessions stay readable, but it cannot answer.
+
 **Draft model**: A separate Hugging Face repository (e.g. `z-lab/Qwen3.8-27B-DFlash2`) whose weights are served only to accelerate other Model IDs' Services through speculative decoding. A Draft model is never selected on its own and is not itself a Model ID that gets a Service. Several Model IDs may share the same Draft model. Not every Service has one (some rely on speculation built into the model).
 
 **Download**: Fetching everything a Model ID needs to be served: its weights plus its Draft model, if it has one. The Draft model is mandatory, not optional. A Download belongs to a Model ID, not a Variant; all Variants of a Model ID share one Download. A Download is complete only when both the Model ID's weights and its Draft model are present; a Service must not start from an incomplete Download. A Draft model shared by several Model IDs is fetched once and serves all of them.
