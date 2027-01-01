@@ -36,6 +36,14 @@
             "image"
           ],
           "reasoning": true
+        },
+        {
+          "id": "nvidia/Qwen4-35B-A3B-NVFP4",
+          "input": [
+            "text",
+            "image"
+          ],
+          "reasoning": true
         }
       ]
     }
