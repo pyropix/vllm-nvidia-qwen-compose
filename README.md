@@ -1,4 +1,4 @@
-# vLLM NVidia Qwen3.x and Qwen4 Compose
+# vLLM NVidia Qwen Compose
 
 Runs Qwen3.x and Qwen4 models as an OpenAI-compatible inference server with [vLLM](https://github.com/vllm-project/vllm) on DGX Spark (NVIDIA GPU, ARM64/aarch64). `./vllm-serve.sh` downloads the selected model variant from Hugging Face and serves it on the local GPU.
 
