@@ -8,7 +8,6 @@ require_defined term_paint || return 1
 # host:port vLLM listens on; all variants share it. The shell scripts take it from here.
 VLLM_ADDR="localhost:8000"
 # Port the Hermes gateway listens on for Hermes Desktop.
-# shellcheck disable=SC2034 # used by lib/hermes.sh
 HERMES_PORT=9120
 VLLM_MODELS_URL="http://${VLLM_ADDR}/v1/models"
 
@@ -51,6 +50,31 @@ running_service() {
   local services
   services="$(running_vllm_services)" || return 1
   echo "${services%%$'\n'*}"
+}
+
+# Print the state of the Hermes gateway. "off" is the setting; the rest describes
+# the container. Never fails, as the gateway is optional.
+hermes_state() {
+  local services
+  if [[ -z "${HERMES_GATEWAY:-}" ]]; then
+    echo "off"
+  elif ! services="$(compose --profile '*' ps --status running --status restarting --format '{{.Service}}')"; then
+    echo "unknown (docker compose failed)"
+  elif ! grep -qx hermes-gateway <<<"${services}"; then
+    echo "on, but not running"
+  elif curl -fsS --max-time 5 "http://localhost:${HERMES_PORT}/api/health" >/dev/null 2>&1; then
+    echo "running"
+  else
+    echo "not answering (still starting?)"
+  fi
+}
+
+# Print the URL to enter in Hermes Desktop on another machine: the address this
+# host uses towards its default route (nothing is sent), else its name.
+hermes_url() {
+  local host
+  host="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || host=""
+  echo "http://${host:-$(uname -n)}:${HERMES_PORT}"
 }
 
 # Print one "label  value" row of the status table.
@@ -194,6 +218,13 @@ cmd_status() {
   status_row "Model ID" "${selected:--}"
   status_row "Draft" "${draft:--}"
   status_row "Download" "${download}"
+  echo ""
+  term_paint bold "Hermes gateway"
+  echo ""
+  local gateway
+  gateway="$(hermes_state)"
+  status_row "Gateway" "${gateway}"
+  [[ "${gateway}" == off ]] || status_row "URL" "$(hermes_url)"
   echo ""
   term_paint bold "Downloads"
   echo ""

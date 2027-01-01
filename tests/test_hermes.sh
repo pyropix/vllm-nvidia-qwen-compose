@@ -210,10 +210,69 @@ test_reset_metrics_keeps_gateway() {
   assert_log_lacks "--profile * down"
 }
 
+# The value of a status row, e.g. "Gateway".
+status_value() { sed -n "s/^  $1 *//p" <<<"${OUT}"; }
+
+assert_gateway_status() {
+  [[ "$(status_value Gateway)" == "$1" ]] || fail "gateway status is '$(status_value Gateway)', expected '$1'"
+}
+
+test_status_gateway_off() {
+  run_script status
+  assert_status 0
+  assert_gateway_status "off"
+  assert_log_lacks "9120"
+  assert_out_lacks ":9120"
+}
+
+test_status_gateway_running() {
+  turn_on_gateway
+  echo "${GATEWAY}" >"${STUB_DOCKER_PS}"
+  run_script status
+  assert_status 0
+  assert_gateway_status "running"
+  assert_log_contains "localhost:9120/api/health"
+  [[ "$(status_value URL)" =~ ^http://[^/:]+:9120$ ]] || fail "no URL: ${OUT}"
+  [[ "$(status_value URL)" != *localhost* ]] || fail "URL is not for the LAN"
+  assert_out_lacks "$(password_line | cut -d= -f2)"
+}
+
+test_status_gateway_not_answering() {
+  turn_on_gateway
+  echo "${GATEWAY}" >"${STUB_DOCKER_PS}"
+  export STUB_CURL_FAIL=1
+  run_script status
+  assert_status 0
+  assert_gateway_status "not answering (still starting?)"
+}
+
+test_status_gateway_on_without_container() {
+  turn_on_gateway
+  run_script status
+  assert_status 0
+  assert_gateway_status "on, but not running"
+}
+
+test_status_gateway_unknown_when_docker_fails() {
+  turn_on_gateway
+  export STUB_DOCKER_FAIL=" ps "
+  run_script status
+  assert_status 0
+  assert_gateway_status "unknown (docker compose failed)"
+}
+
+test_hermes_logs_follows_gateway() {
+  echo "gateway says hi" >"${STUB_DOCKER_LOGS}"
+  run_script hermes logs
+  assert_status 0
+  assert_log_contains "logs ${GATEWAY} --follow"
+  assert_out_contains "gateway says hi"
+}
+
 test_unknown_subcommand() {
   run_script hermes bogus
   assert_status 1
-  assert_out_contains "hermes on|off"
+  assert_out_contains "hermes on|off|logs"
 }
 
 test_gateway_is_not_a_service() {

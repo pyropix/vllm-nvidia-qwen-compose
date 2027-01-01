@@ -120,6 +120,7 @@ cmd_hermes() {
   case "${1:-}" in
     on)   hermes_on ;;
     off)  hermes_off ;;
-    *)    echo "Usage: $(basename "$0") hermes on|off" >&2; return 1 ;;
+    logs) compose logs hermes-gateway --follow ;;
+    *)    echo "Usage: $(basename "$0") hermes on|off|logs" >&2; return 1 ;;
   esac
 }

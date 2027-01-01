@@ -6,6 +6,7 @@ require_defined registry_load registry_parse_entry registry_draft registry_conte
 require_defined download_state query_models running_service || return 1
 require_defined format_tokens service_entry selected_entry print_model_choices || return 1
 require_defined term_paint term_menu_row term_read_choice term_run || return 1
+require_defined hermes_state hermes_url cmd_hermes || return 1
 require_defined cmd_status cmd_download cmd_start cmd_logs cmd_ready cmd_stop || return 1
 require_defined cmd_reset_metrics cmd_pi cmd_link cmd_unlink || return 1
 
@@ -75,6 +76,7 @@ $(term_paint bold "Model")
 $(term_paint bold "Hermes gateway") (for Hermes Desktop, off by default)
   hermes on      Turn it on; it uses the running model and keeps its state
   hermes off     Turn it off; its sessions and password are kept
+  hermes logs    Follow its logs
 
 $(term_paint bold "Maintenance")
   reset-metrics  Delete all metrics history (refused while vLLM runs)
@@ -120,6 +122,16 @@ print_menu() {
   elif [[ "${entry}" != "${selected}" ]]; then
     echo "      Selected: ${selected}$([[ -n "${complete}" ]] || term_paint warn "  (not fully downloaded)")"
   fi
+  local gateway gateway_style=warn hermes=()
+  gateway="$(hermes_state)"
+  if [[ "${gateway}" == off ]]; then
+    hermes=(g "turn on")
+  else
+    [[ "${gateway}" != running ]] || gateway_style=good
+    echo "$(term_paint bold "Hermes")  $(term_paint "${gateway_style}" "${gateway}")  $(term_paint dim "$(hermes_url)")"
+    [[ "${gateway}" != "on, but not running" ]] || hermes=(g "start")
+    hermes+=(o "turn off" h "logs")
+  fi
   echo ""
 
   if [[ -z "${unknown}" && -n "${selected}" && -n "${complete}" && "${entry}" != "${selected}" ]]; then
@@ -132,6 +144,7 @@ print_menu() {
   [[ -z "${ready}" || "${entry}" != "${selected}" ]] || serve+=(p "pi agent")
   (( ${#serve[@]} == 0 )) || term_menu_row "Serve" "${serve[@]}"
   term_menu_row "Model" "${model[@]}"
+  term_menu_row "Hermes" "${hermes[@]}"
   term_menu_row "More" i "full status" x "maintenance" q "quit"
   echo ""
 }
@@ -153,6 +166,10 @@ menu() {
       p)   term_run cmd_pi ;;
       m)   term_run cmd_select ;;
       d)   term_run cmd_download ;;
+      g)   term_run cmd_hermes on ;;
+      o)   term_run cmd_hermes off ;;
+      h)   echo "Following the logs; Ctrl+C returns to the menu."
+           term_run cmd_hermes logs ;;
       i)   term_run cmd_status ;;
       x)   maintenance_menu ;;
       q)   return 0 ;;
@@ -164,15 +181,18 @@ menu() {
 # Exits at end of input. A failure status would need a || in the caller, which
 # would turn errexit off for every action in here (see term_run).
 maintenance_menu() {
-  local link_text
+  local link_text stop_text
   while true; do
     link_text="create 'vllm-serve' command in ~/.local/bin"
     [[ ! -L "$(link_path)" ]] || link_text="remove 'vllm-serve' command from ~/.local/bin"
+    load_env
+    stop_text="stop vLLM and monitoring"
+    [[ -z "${HERMES_GATEWAY:-}" ]] || stop_text="stop vLLM, monitoring and the Hermes gateway"
     echo ""
     term_paint bold "Maintenance"
     echo ""
     echo ""
-    term_menu_row "" a "stop vLLM and monitoring"
+    term_menu_row "" a "${stop_text}"
     term_menu_row "" r "delete metrics history"
     term_menu_row "" c "${link_text}"
     term_menu_row "" b "back"
