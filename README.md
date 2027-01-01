@@ -57,7 +57,7 @@ curl http://localhost:8000/v1/chat/completions \
 - `context`, the context window in tokens.
 - Optional `variants`, a list of `{"name", "service"}` objects. Each variant is a separate service for the same model.
 - An optional `draft` model for speculative decoding.
-- An optional `thinkingLevelMap`, for a model that rejects some of pi's thinking levels (see [docs/profiles.md](docs/profiles.md)).
+- An optional `thinkingLevelMap`, for a model that rejects some thinking levels; pi and the Hermes gateway use it (see [docs/profiles.md](docs/profiles.md)).
 
 `select` writes `MODEL_ID`, `MODEL_VARIANT`, `DRAFT_MODEL_ID` and `MAX_MODEL_LEN` to `.env.vllm`. Compose passes `MAX_MODEL_LEN` as `--max-model-len`, and the pi extension reads `context` for its `contextWindow` and passes `thinkingLevelMap` on to pi. `download` also fetches the draft model. The script needs `jq` to read `models.json`.
 
@@ -74,6 +74,28 @@ To add a model or variant, add an entry with its `service` and `context` to `mod
 
 [docs/profiles.md](docs/profiles.md#qwen4-35b-a3b) covers the Qwen4 service's pinned image, offline setting, memory budget and the limits of its published benchmarks.
 
+## Hermes gateway
+
+Optionally, a [Hermes Agent](https://github.com/NousResearch/hermes-agent) gateway runs alongside the model, so that Hermes Desktop on another machine can use it. It is off by default.
+
+> [!WARNING]
+> Use it only on a network you trust, and never forward its port to the internet. The connection is unencrypted HTTP. Anyone who signs in can run agent commands and read the API keys stored in Hermes. The commands run inside the gateway's container, but they can reach services on this machine's `localhost` and your network.
+
+```bash
+./vllm-serve.sh hermes on    # starts right away if a model is running
+./vllm-serve.sh status       # shows the gateway's state and URL
+```
+
+The first `hermes on` prints a user name and password once and stores them in `.env.hermes`. In Hermes Desktop, open **Settings → Machines → Add connection → Remote machine**, enter the URL from `status` (`http://<host>:9120`), choose **Sign in** and use them.
+
+- **Model:** the served model is always the default, with reasoning effort `high`. You can add other providers in Hermes, but not save a different default model. Switching models restarts the gateway, which interrupts a task in progress.
+- **Start and stop:** `start` also starts the gateway. `stop` keeps it running, so you can still read your sessions. `stop --all` and `hermes off` remove the container. `hermes logs` follows its logs.
+- **Data:** sessions, settings and API keys are in `~/.hermes-vllm`, separate from a Hermes install in `~/.hermes`. Nothing here deletes them.
+- **Change the password:** edit `.env.hermes` (put a value with special characters in single quotes), then run `hermes on` again. This signs everyone out.
+- **Upgrade:** the image version is pinned in `docker-compose.yml`. Stop the gateway with `hermes off` and back up `~/.hermes-vllm` before changing it, because a new version may convert the data. Then run `hermes on`.
+
+[ADR 0006](docs/adr/0006-hermes-managed-config-generated.md) explains how the gateway gets its model settings.
+
 ## Observability
 
 `docker-compose.yml` starts `prometheus` and `grafana` with every vLLM profile. The setup follows vLLM's [Prometheus/Grafana example](https://github.com/vllm-project/vllm/tree/main/examples/observability/prometheus_grafana).
@@ -81,7 +103,7 @@ To add a model or variant, add an entry with its `service` and `context` to `mod
 - Prometheus runs at `http://localhost:9090` and scrapes `localhost:8000/metrics`.
 - Grafana runs at `http://localhost:3000` with the default login `admin`/`admin`. It loads its dashboards from `monitoring/`, so you don't need to set anything up.
 
-The Docker volumes `vllm-prometheus-data` and `vllm-grafana-data` hold the metrics history. Prometheus keeps 15 days, up to 2 GB. The history survives `./vllm-serve.sh stop`, model switches and restarts. `stop` leaves Prometheus and Grafana running, so you can still browse a finished Run. `stop --all` stops them too.
+The Docker volumes `vllm-prometheus-data` and `vllm-grafana-data` hold the metrics history. Prometheus keeps 15 days, up to 2 GB. The history survives `./vllm-serve.sh stop`, model switches and restarts. `stop` leaves Prometheus and Grafana running, so you can still browse a finished Run. `stop --all` stops them too, along with the Hermes gateway.
 
 Every `start` begins a new Run. Its `run` label holds the start time, Model ID and Variant. The dashboards have a Run selector, so you can overlay Runs to compare them. `./vllm-serve.sh reset-metrics` deletes all history.
 

@@ -9,7 +9,7 @@ An `id` can list `variants`. Each variant is an object `{"name": "...", "service
 - An optional `draft` becomes `DRAFT_MODEL_ID`. The speculative-decoding services interpolate it into `--speculative-config`.
 - `context` becomes `MAX_MODEL_LEN`. Every service interpolates it into `--max-model-len`.
 
-An `id` can also have an optional `thinkingLevelMap`, which only the pi provider reads. It maps pi's thinking levels to the `reasoning_effort` value to send, and `null` hides a level. Without it, pi uses its defaults. `settings/.pi/agent/models.json` holds a copy of each map, and the tests check that the copy matches.
+An `id` can also have an optional `thinkingLevelMap`, which the pi provider and the [Hermes gateway](../README.md#hermes-gateway) read. It maps pi's thinking levels to the `reasoning_effort` value to send, and `null` hides a level. Without it, pi uses its defaults. The gateway only offers the levels the map allows. `settings/.pi/agent/models.json` holds a copy of each map, and the tests check that the copy matches.
 
 `./vllm-serve.sh` maps `MODEL_ID` to the matching service and profile. A manual `docker compose` call needs `--profile <service-name>`.
 
