@@ -38,7 +38,7 @@ function loadModels(): RepoModelEntry[] {
 
 export default function (pi: ExtensionAPI) {
   pi.registerProvider("vllm-qwen", {
-    name: "vLLM Qwen 3.x (local)",
+    name: "vLLM Qwen3.x and Qwen4 (local)",
     baseUrl: BASE_URL,
     apiKey: "vllm", // dummy key; vLLM does not authenticate
     api: "openai-completions",
