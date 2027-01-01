@@ -15,12 +15,14 @@ Compose declares `MAX_MODEL_LEN` as required (`${MAX_MODEL_LEN:?...}`). If it is
 
 ## Shared settings
 
-`docker-compose.yml` sets these for all services in `x-defaults`, except where [Qwen4-35B-A3B](#qwen4-35b-a3b) differs:
+`x-defaults` in `docker-compose.yml` sets the image, volumes, env file, GPU access and the environment variables `CUTE_DSL_ARCH=sm_121a`, `FLASHINFER_DISABLE_VERSION_CHECK=1` and `VLLM_MARLIN_USE_ATOMIC_ADD=1`. A service with its own `environment` repeats these variables.
 
-- Environment variables `CUTE_DSL_ARCH=sm_121a`, `FLASHINFER_DISABLE_VERSION_CHECK=1` and `VLLM_MARLIN_USE_ATOMIC_ADD=1`.
-- `--enable-chunked-prefill --enable-prefix-caching --load-format fastsafetensors`.
-- A `--speculative-config` with MTP, 3 tokens and `moe_backend: triton`.
-- An `--override-generation-config` with the model's recommended sampling defaults `temperature 0.6`, `top_p 0.95`, `top_k 20` and `min_p 0.0`.
+Launch flags are set in each service's `command`, so they are shared only by convention:
+
+- All services except [Qwen4-35B-A3B](#qwen4-35b-a3b) pass `--enable-chunked-prefill --enable-prefix-caching`.
+- The Qwen3.6 services and the nvidia Qwen3.8 service (without variant) use `--load-format fastsafetensors`.
+- The Qwen3.6 services use a `--speculative-config` with MTP, 3 tokens and `moe_backend: triton`.
+- The Qwen3.6 services set `--override-generation-config` with the model's recommended sampling defaults `temperature 0.6`, `top_p 0.95`, `top_k 20` and `min_p 0.0`.
 
 The Qwen3.6 services also pass the mounted custom chat template with `--chat-template` (see [Chat template fix](#chat-template-fix)) and `--default-chat-template-kwargs '{"enable_thinking": false, "enable_tool_call": true, "enable_tool_call_streaming": true}'`.
 
@@ -32,14 +34,14 @@ The Qwen3.6 services also pass the mounted custom chat template with `--chat-tem
 - **Qwen3.8-27B** (nvidia, `instanttensor` variant) has the same configuration with three changes. It runs on `eugr/spark-vllm:latest`, the spark-vllm-docker image, which ships `instanttensor` and a UMA memory-accounting patch. It uses `--load-format instanttensor`. Its command starts with `vllm serve` because that image has no `vllm serve` entrypoint. Select it with the `instanttensor` entry under `nvidia/Qwen3.8-27B-NVFP4` in `models.json`.
 - **Qwen3.8-27B** (unsloth) uses `--tool-call-parser qwen3_coder --reasoning-parser qwen3` and DSpark speculative decoding. Its `--speculative-config` sets the draft model `Doopeworld/Qwen3.8-27B-DSpark-vLLM`, 7 tokens and probabilistic draft sampling. It extends the context with YaRN through `--hf-overrides`, the registry `context` as `--max-model-len` and `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1`.
 
-## Qwen4-35B-A3B
+### Qwen4-35B-A3B
 
-The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. **It is not yet verified on a DGX Spark.** The settings come from a standalone launch script that used another checkpoint, and the memory figures are estimates from file sizes.
+The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. **It is not yet verified on a DGX Spark.** The flags are based on a standalone launch script that served another checkpoint. Unlike that script, the service uses `0.55` instead of `0.8` for GPU memory utilization, the registry context window instead of `--max-model-len auto`, a nightly image tag that can be pulled, and offline mode. The memory figures are estimates from file sizes.
 
 - **Image:** pinned to `eugr/spark-vllm:nightly-20270101`, so that Runs don't differ because the image changed. It has no `vllm serve` entrypoint, so the command starts with `vllm serve`.
-- **Flags:** `--load-format instanttensor --kv-cache-dtype fp8 --max-num-seqs 4 --max-num-batched-tokens 4096`, `--tokenizer-mode`, `--reasoning-parser` and `--tool-call-parser` all `qwen4`, and `--compilation-config` with `cudagraph_mode` `FULL_AND_PIECEWISE`. Speculation uses the model's built-in MTP layer with 3 tokens, so there is no Draft model.
+- **Flags:** `--load-format instanttensor --kv-cache-dtype fp8 --max-num-seqs 4 --max-num-batched-tokens 4096`, `--tokenizer-mode`, `--reasoning-parser` and `--tool-call-parser` all `qwen4`, and `--compilation-config` with `cudagraph_mode` `FULL_AND_PIECEWISE`. Speculation uses the model's built-in MTP layer with 3 tokens, so there is no Draft model. Unlike the other services, it does not pass `--enable-chunked-prefill` or `--enable-prefix-caching`, and its MTP config sets no `moe_backend`.
 - **Defaults:** no sampling override, chat-template arguments or custom chat template, so the model's own defaults apply.
-- **Offline:** `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision. `VLLM_USE_RUST_FRONTEND=0` is set too.
+- **Offline:** `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision. `VLLM_USE_RUST_FRONTEND=0` is carried over from the launch script.
 - **Memory budget:** `--gpu-memory-utilization 0.55` is about 67 GiB of 121 GiB. The n-gram table (about 19 GiB) is offloaded to CPU memory. If it stays outside that budget, about 35 GiB is left, which gives room to run the Hermes agent in parallel. Run only the agent and point it at this service, not a second vLLM.
 - **Benchmarks:** NVIDIA's model card reports scores at or near the BF16 base model. They were measured on four GB300 GPUs with a BF16 KV cache and no MTP, so they don't describe this setup.
 
