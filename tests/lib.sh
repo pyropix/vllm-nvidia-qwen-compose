@@ -31,6 +31,7 @@ sandbox_new() {
   export STUB_CURL_FAIL_TIMES=""
   export STUB_CURL_CALLS="${SANDBOX}/curl-calls"
   export STUB_HF_FAIL=""
+  export STUB_DOCKER_FAIL=""
   mkdir -p "${HOME}/.local"
   : >"${STUB_LOG}"
   : >"${STUB_DOCKER_PS}"

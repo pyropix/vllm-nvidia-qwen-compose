@@ -7,4 +7,6 @@ for arg in "$@"; do
   if [[ "${arg}" == ps ]]; then cat "${STUB_DOCKER_PS}"; fi
   if [[ "${arg}" == logs ]]; then cat "${STUB_DOCKER_LOGS}"; fi
 done
+# Fail when argv contains $STUB_DOCKER_FAIL (if set).
+[[ -z "${STUB_DOCKER_FAIL:-}" || "$*" != *"${STUB_DOCKER_FAIL}"* ]] || exit 1
 exit 0

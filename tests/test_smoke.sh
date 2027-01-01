@@ -19,7 +19,7 @@ test_unknown_command() {
 test_menu_quits_on_q() {
   run_script --stdin $'q\n'
   assert_status 0
-  assert_out_contains "vLLM management"
+  assert_out_contains "q) quit"
 }
 
 test_status_no_container() {
