@@ -1,32 +1,37 @@
 # shellcheck shell=bash
 # Hermes module: the optional Hermes gateway that runs alongside a Service.
 # Sourced by vllm-serve.sh.
-require_defined SCRIPT_DIR ENV_FILE MODELS_FILE VLLM_ADDR HERMES_PORT || return 1
-require_defined load_env set_env_var compose require_jq registry_lookup_service running_service || return 1
+require_defined SCRIPT_DIR MODELS_FILE VLLM_ADDR HERMES_PORT || return 1
+require_defined load_env set_env_var compose require_jq registry_lookup_service running_service hermes_state || return 1
 
 HERMES_ENV_FILE="${SCRIPT_DIR}/.env.hermes"
 # Mounted as a directory: a mounted file would keep showing the old content
 # after the rename in hermes_write_config.
 HERMES_CONFIG_FILE="${SCRIPT_DIR}/hermes/managed/config.yaml"
 
-hermes_has_password() {
-  grep -qs '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=.' "${HERMES_ENV_FILE}"
+# hermes_sign_in_has USERNAME|PASSWORD: the value is set, and not just to quotes.
+hermes_sign_in_has() {
+  grep -Eqs "^HERMES_DASHBOARD_BASIC_AUTH_$1=['\"]?[^'\"]" "${HERMES_ENV_FILE}"
 }
 
-# Create the sign-in on first use and show it once.
-hermes_ensure_password() {
-  hermes_has_password && return
+# hermes_sign_in_set USERNAME|PASSWORD VALUE
+hermes_sign_in_set() {
+  # shellcheck disable=SC1003 # $a\ ends the last line, should it lack its newline.
+  sed -i -e "/^HERMES_DASHBOARD_BASIC_AUTH_$1=/d" -e '$a\' "${HERMES_ENV_FILE}"
+  echo "HERMES_DASHBOARD_BASIC_AUTH_$1=$2" >>"${HERMES_ENV_FILE}"
+}
+
+# Complete the sign-in file; show a new password once.
+hermes_ensure_sign_in() {
   local password user
-  password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-  # Restrict the file before the password goes in.
+  # Restrict the file before a password goes in.
   touch "${HERMES_ENV_FILE}"
   chmod 600 "${HERMES_ENV_FILE}"
-  # shellcheck disable=SC1003 # $a\ ends the last line, should it lack its newline.
-  sed -i -e '/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=/d' -e '$a\' "${HERMES_ENV_FILE}"
-  grep -q '^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=.' "${HERMES_ENV_FILE}" \
-    || echo "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin" >>"${HERMES_ENV_FILE}"
-  echo "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=${password}" >>"${HERMES_ENV_FILE}"
-  user="$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p' "${HERMES_ENV_FILE}" | tail -n 1)"
+  hermes_sign_in_has USERNAME || hermes_sign_in_set USERNAME admin
+  hermes_sign_in_has PASSWORD && return
+  password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  hermes_sign_in_set PASSWORD "${password}"
+  user="$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p' "${HERMES_ENV_FILE}")"
   echo "Sign in to the Hermes gateway as user ${user} with password ${password}"
   echo "(shown only once; stored in ${HERMES_ENV_FILE})"
 }
@@ -42,14 +47,14 @@ hermes_write_config() {
   jq --arg id "$1" --arg url "http://${VLLM_ADDR}/v1" --argjson port "${HERMES_PORT}" '
     .[] | select(.id == $id)
     | .thinkingLevelMap as $map
-    | {context_length: .context, supports_vision: true} as $model
     | (if $map == null then {} else {reasoning_efforts: (
           ["minimal", "low", "medium", "high"]
           | map(select(. as $level | ($map | has($level) | not) or $map[$level] != null))
           | . + (if $map.xhigh then ["xhigh"] else [] end))} end) as $efforts
     | {
-        model: ({default: $id, provider: "custom:vllm", base_url: $url} + $model),
-        providers: {vllm: {name: "vllm", base_url: $url, api_key: "vllm", models: {($id): ($model + $efforts)}}},
+        model: {default: $id, provider: "custom:vllm", base_url: $url, context_length: .context},
+        providers: {vllm: {name: "vllm", base_url: $url, api_key: "vllm", models: {($id): (
+          {context_length: .context, supports_vision: true} + $efforts)}}},
         agent: {reasoning_overrides: {($id): "high"}},
         webapp: {enabled: true, host: "0.0.0.0", port: $port}
       }' "${MODELS_FILE}" >"${tmp}" || return 1
@@ -75,8 +80,8 @@ hermes_up() {
 # Refuse a start that would bring up the gateway without a sign-in.
 hermes_check() {
   [[ -n "${HERMES_GATEWAY:-}" ]] || return 0
-  hermes_has_password && return
-  echo "Error: the Hermes gateway is on but has no password in ${HERMES_ENV_FILE}." >&2
+  hermes_sign_in_has USERNAME && hermes_sign_in_has PASSWORD && return
+  echo "Error: the Hermes gateway is on but lacks a user name or password in ${HERMES_ENV_FILE}." >&2
   echo "Run $(basename "$0") hermes on to create one, or hermes off." >&2
   return 1
 }
@@ -91,27 +96,34 @@ hermes_follow() {
 }
 
 hermes_on() {
-  local service owner=""
+  local service owner model_id=""
   service="$(running_service)"
   if [[ -n "${service}" ]]; then
     owner="$(registry_lookup_service "${service}")"
-    if [[ -z "${owner}" ]]; then
+    model_id="${owner%%$'\t'*}"
+    if [[ -z "${model_id}" ]]; then
       echo "Error: the running ${service} is not in ${MODELS_FILE}." >&2
       return 1
     fi
   fi
-  hermes_ensure_password
+  hermes_ensure_sign_in
   set_env_var HERMES_GATEWAY 1
-  if [[ -z "${service}" ]]; then
+  HERMES_GATEWAY=1
+  # A gateway left running by stop keeps its model, but gets a changed sign-in.
+  if [[ -z "${model_id}" && -f "${HERMES_CONFIG_FILE}" && "$(hermes_state)" != stopped ]]; then
+    model_id="$(jq -r .model.default "${HERMES_CONFIG_FILE}")"
+  fi
+  if [[ -z "${model_id}" ]]; then
     echo "The Hermes gateway is on. It starts with the next start, as no model is running."
     return
   fi
-  hermes_up "${owner%%$'\t'*}"
+  hermes_up "${model_id}"
 }
 
 hermes_off() {
-  set_env_var HERMES_GATEWAY ""
+  # First, so that a container that could not be removed is still shown as on.
   compose --profile hermes-gateway rm --stop --force hermes-gateway
+  set_env_var HERMES_GATEWAY ""
   echo "The Hermes gateway is off. Its sessions and password are kept."
 }
 

@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Readiness and status module: the vLLM URL, the /v1/models ready check,
-# running-service detection and status rendering. Sourced by vllm-serve.sh.
+# running-service detection, the state of the Hermes gateway and status
+# rendering. Sourced by vllm-serve.sh.
 require_defined load_env compose download_state || return 1
 require_defined registry_load registry_ids registry_draft registry_context registry_lookup_service || return 1
 require_defined term_paint || return 1
@@ -32,12 +33,17 @@ ready_summary() {
   fi
 }
 
-# Print the running vLLM services (one per line). A crash-looping container
+# Print every running Compose service (one per line). A crash-looping container
 # ("restarting") counts: it holds the Service and has to be stopped. Fails when
 # docker compose does, so that callers don't mistake that for "none running".
+running_services() {
+  compose --profile '*' ps --status running --status restarting --format '{{.Service}}'
+}
+
+# Print the running vLLM services (one per line). Fails like running_services.
 running_vllm_services() {
   local svc services
-  services="$(compose --profile '*' ps --status running --status restarting --format '{{.Service}}')" || return 1
+  services="$(running_services)" || return 1
   while IFS= read -r svc; do
     [[ "${svc}" == vllm-* ]] && echo "${svc}"
   done <<<"${services}"
@@ -52,21 +58,31 @@ running_service() {
   echo "${services%%$'\n'*}"
 }
 
-# Print the state of the Hermes gateway. "off" is the setting; the rest describes
-# the container. Never fails, as the gateway is optional.
+# Print the state of the Hermes gateway: off (the setting), stopped, starting
+# (or not answering), running or unknown. Never fails, as it is optional.
 hermes_state() {
   local services
   if [[ -z "${HERMES_GATEWAY:-}" ]]; then
-    echo "off"
-  elif ! services="$(compose --profile '*' ps --status running --status restarting --format '{{.Service}}')"; then
-    echo "unknown (docker compose failed)"
+    echo off
+  elif ! services="$(running_services)"; then
+    echo unknown
   elif ! grep -qx hermes-gateway <<<"${services}"; then
-    echo "on, but not running"
+    echo stopped
   elif curl -fsS --max-time 5 "http://localhost:${HERMES_PORT}/api/health" >/dev/null 2>&1; then
-    echo "running"
+    echo running
   else
-    echo "not answering (still starting?)"
+    echo starting
   fi
+}
+
+# Print a hermes_state in words.
+hermes_state_text() {
+  case "$1" in
+    stopped)   echo "on, but not running" ;;
+    starting)  echo "not answering (still starting?)" ;;
+    unknown)   echo "unknown (docker compose failed)" ;;
+    *)         echo "$1" ;;
+  esac
 }
 
 # Print the URL to enter in Hermes Desktop on another machine: the address this
@@ -223,7 +239,7 @@ cmd_status() {
   echo ""
   local gateway
   gateway="$(hermes_state)"
-  status_row "Gateway" "${gateway}"
+  status_row "Gateway" "$(hermes_state_text "${gateway}")"
   [[ "${gateway}" == off ]] || status_row "URL" "$(hermes_url)"
   echo ""
   term_paint bold "Downloads"

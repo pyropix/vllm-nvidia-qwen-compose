@@ -60,10 +60,15 @@ cmd_stop() {
   load_env
   local service all=""
   [[ "${1:-}" == "--all" ]] && all=1
-  service="$(active_service)"
+  if [[ -n "${all}" && -z "${MODEL_ID:-}" ]]; then
+    # Nothing selected, but monitoring or the gateway may still run.
+    service="$(running_service)"
+  else
+    service="$(active_service)"
+  fi
   clear_run_target
   if [[ -n "${all}" ]]; then
-    compose --profile hermes-gateway --profile "${service}" down --remove-orphans
+    compose --profile hermes-gateway ${service:+--profile "${service}"} down --remove-orphans
   else
     compose --profile "${service}" rm --stop --force "${service}"
   fi

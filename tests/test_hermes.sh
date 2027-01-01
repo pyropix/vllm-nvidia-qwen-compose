@@ -269,6 +269,67 @@ test_hermes_logs_follows_gateway() {
   assert_out_contains "gateway says hi"
 }
 
+# Compose reads '' and "" as empty.
+test_start_refuses_empty_or_incomplete_sign_in() {
+  fake_complete_download
+  turn_on_gateway
+  local sign_in
+  for sign_in in $'USERNAME=a\nPASSWORD=\'\'' $'USERNAME=a\nPASSWORD=""' $'PASSWORD=x' $'USERNAME=\nPASSWORD=x'; do
+    # shellcheck disable=SC2001 # prefixes every line
+    sed 's/^/HERMES_DASHBOARD_BASIC_AUTH_/' <<<"${sign_in}" >"${SANDBOX}/.env.hermes"
+    run_script start
+    assert_status 1
+  done
+  assert_log_lacks "docker"
+}
+
+test_on_repairs_sign_in_file() {
+  echo "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD='my own'" >"${SANDBOX}/.env.hermes"
+  chmod 644 "${SANDBOX}/.env.hermes"
+  run_script hermes on
+  assert_status 0
+  [[ "$(password_line)" == *"='my own'" ]] || fail "password changed"
+  grep -qx 'HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin' "${SANDBOX}/.env.hermes" || fail "no user name"
+  [[ "$(stat -c %a "${SANDBOX}/.env.hermes")" == 600 ]] || fail "password file is readable by others"
+  assert_out_lacks "my own"
+}
+
+# After a plain stop the gateway still runs; 'on' has to apply a new password.
+test_on_updates_running_gateway_without_service() {
+  echo "${SVC_B}" >"${STUB_DOCKER_PS}"
+  turn_on_gateway
+  echo "${GATEWAY}" >"${STUB_DOCKER_PS}"
+  run_script hermes on
+  assert_status 0
+  assert_log_contains "up --detach --no-deps ${GATEWAY}"
+  assert_managed .model.default "unsloth/Qwen-B"
+  assert_out_lacks "next start"
+}
+
+test_failed_off_keeps_gateway_on() {
+  turn_on_gateway
+  export STUB_DOCKER_FAIL="rm --stop"
+  run_script hermes off
+  [[ "${STATUS}" != 0 ]] || fail "succeeded although the container stays"
+  grep -qx 'HERMES_GATEWAY=1' "${SANDBOX}/.env.vllm" || fail "setting cleared"
+}
+
+test_stop_all_works_without_selection() {
+  turn_on_gateway
+  sed -i 's|^MODEL_ID=.*|MODEL_ID=|' "${SANDBOX}/.env.vllm"
+  run_script stop --all
+  assert_status 0
+  assert_log_contains "--profile ${GATEWAY} down --remove-orphans"
+}
+
+# Hermes would apply a default model's image support to other providers too.
+test_image_support_is_per_model() {
+  echo "${SVC_B}" >"${STUB_DOCKER_PS}"
+  run_script hermes on
+  assert_managed '.model | has("supports_vision")' false
+  assert_managed '.providers.vllm.models["unsloth/Qwen-B"].supports_vision' true
+}
+
 test_unknown_subcommand() {
   run_script hermes bogus
   assert_status 1

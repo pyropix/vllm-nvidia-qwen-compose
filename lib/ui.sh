@@ -6,7 +6,7 @@ require_defined registry_load registry_parse_entry registry_draft registry_conte
 require_defined download_state query_models running_service || return 1
 require_defined format_tokens service_entry selected_entry print_model_choices || return 1
 require_defined term_paint term_menu_row term_read_choice term_run || return 1
-require_defined hermes_state hermes_url cmd_hermes || return 1
+require_defined hermes_state hermes_state_text hermes_url cmd_hermes || return 1
 require_defined cmd_status cmd_download cmd_start cmd_logs cmd_ready cmd_stop || return 1
 require_defined cmd_reset_metrics cmd_pi cmd_link cmd_unlink || return 1
 
@@ -128,8 +128,8 @@ print_menu() {
     hermes=(g "turn on")
   else
     [[ "${gateway}" != running ]] || gateway_style=good
-    echo "$(term_paint bold "Hermes")  $(term_paint "${gateway_style}" "${gateway}")  $(term_paint dim "$(hermes_url)")"
-    [[ "${gateway}" != "on, but not running" ]] || hermes=(g "start")
+    echo "$(term_paint bold "Hermes")  $(term_paint "${gateway_style}" "$(hermes_state_text "${gateway}")")  $(term_paint dim "$(hermes_url)")"
+    [[ "${gateway}" != stopped ]] || hermes=(g "start")
     hermes+=(o "turn off" h "logs")
   fi
   echo ""
