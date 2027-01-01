@@ -16,7 +16,7 @@ const MAX_TOKENS = 32768;
 interface RepoModelEntry {
   id: string;
   context: number;
-  // Only for Model IDs whose server rejects some of pi's thinking levels.
+  // Only for Model IDs whose Service rejects some of pi's thinking levels.
   thinkingLevelMap?: ProviderModelConfig["thinkingLevelMap"];
 }
 
