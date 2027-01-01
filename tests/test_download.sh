@@ -350,12 +350,13 @@ test_status_download_index_non_string_shard_incomplete() { assert_malformed_inde
 # <path>, a regular file (regular-file) or a symlink to a file outside the
 # repo's blobs (outside-link).
 replace_with_noncached() {
-  rm -f "$2"
-  echo weights >"${SANDBOX}/${2##*/}"
-  case "$1" in
-    regular-file) cp "${SANDBOX}/${2##*/}" "$2" ;;
-    outside-link) ln -s "${SANDBOX}/${2##*/}" "$2" ;;
-    *) fail "unknown mode: $1" ;;
+  local mode="$1" path="$2" outside="${SANDBOX}/${2##*/}"
+  rm -f "${path}"
+  echo weights >"${outside}"
+  case "${mode}" in
+    regular-file) cp "${outside}" "${path}" ;;
+    outside-link) ln -s "${outside}" "${path}" ;;
+    *) fail "unknown mode: ${mode}" ;;
   esac
 }
 
@@ -414,7 +415,9 @@ test_status_download_only_safetensors_mixed_with_regular_file_complete() {
   local snapshot
   snapshot="$(fake_snapshot_dir nvidia/Qwen-A)"
   rm -f "${snapshot}"/*.safetensors.index.json
-  echo weights >"${snapshot}/extra.safetensors"
+  # The name must sort before model.safetensors: the loop must see the non-cached
+  # file before the blob symlink, or this test does not check that it is skipped.
+  echo weights >"${snapshot}/a-regular.safetensors"
   run_script status
   assert_out_contains "nvidia/Qwen-A  complete"
 }
