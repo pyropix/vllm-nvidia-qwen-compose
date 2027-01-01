@@ -71,8 +71,29 @@ cmd_pi_update() {
   pi update
 }
 
+# The installer keeps pi in <agent dir>/install with a launcher in <agent
+# dir>/bin; older versions were npm packages. Removes only the program, as the
+# installer does: settings and sessions live beside it.
 cmd_pi_uninstall() {
-  npm uninstall -g @earendil-works/pi-coding-agent
+  local command_path agent_dir
+  if ! command_path="$(command -v pi)"; then
+    echo "pi agent CLI not installed."
+    return 0
+  fi
+  agent_dir="$(dirname "$(dirname "$(readlink -f "${command_path}")")")"
+  if grep -qs '"pi-managed-install"' "${agent_dir}/install/managed-install.json"; then
+    [[ ! -L "${command_path}" ]] || rm -f "${command_path}"
+    rm -f "${agent_dir}/bin/pi"
+    rm -rf "${agent_dir:?}/install"
+  else
+    npm uninstall -g @earendil-works/pi-coding-agent
+  fi
+  hash -r
+  if command_path="$(command -v pi)"; then
+    echo "Error: pi is still installed at ${command_path}." >&2
+    return 1
+  fi
+  echo "Removed the pi agent CLI; ~/.pi settings are kept."
 }
 
 ## jq (reads models.json in vllm-serve.sh)
@@ -126,10 +147,9 @@ tool_version() {
     hf) version="$("${HF_CLI_BIN}" version 2>/dev/null)" || version="" ;;
     *)  version="$("$1" --version 2>/dev/null)" || version="" ;;
   esac
-  # "version=2.9.0" (hf) and "jq-1.7" become plain numbers.
-  version="${version%%$'\n'*}"
-  version="${version#version=}"
-  version="${version#jq-}"
+  # Only the number: hf prints "version=2.9.0" or a coloured two-line form,
+  # depending on where it runs, and jq prints "jq-1.7".
+  if [[ "${version}" =~ [0-9]+(\.[0-9]+)+ ]]; then version="${BASH_REMATCH[0]}"; else version=""; fi
   echo "${version:-unknown version}"
 }
 
