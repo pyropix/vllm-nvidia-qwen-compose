@@ -1,0 +1,75 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# bash on a runner stops at the first failing command and pipeline (-eo pipefail).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        run: ./tests/run.sh
+
+  shellcheck:
+    runs-on: ubuntu-24.04
+    env:
+      # Pinned so that a runner image update cannot change the findings.
+      SHELLCHECK_VERSION: "0.9.0"
+      SHELLCHECK_SHA256: 700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install shellcheck
+        run: |
+          archive="shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          cd "${RUNNER_TEMP}"
+          curl -fsSLO --retry 3 "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/${archive}"
+          echo "${SHELLCHECK_SHA256}  ${archive}" | sha256sum --check
+          tar -xJf "${archive}"
+          echo "${RUNNER_TEMP}/shellcheck-v${SHELLCHECK_VERSION}" >> "${GITHUB_PATH}"
+      - name: Check all tracked shell scripts
+        # *.sh and *.bash files, plus files with a shell shebang on line 1.
+        run: |
+          scripts="$({
+            git ls-files '*.sh' '*.bash'
+            git grep -nE '^#!.*[/ ](ba|da|k)?sh( |$)' | sed -n 's/^\([^:]*\):1:.*/\1/p'
+          } | sort -u)"
+          mapfile -t files <<< "${scripts}"
+          shellcheck --version
+          printf '%s\n' "${files[@]}"
+          shellcheck "${files[@]}"
+
+  compose:
+    runs-on: ubuntu-24.04
+    env:
+      # Empty in .env.vllm.example, but Compose requires a value. Any number
+      # will do to check the file; lib/runtime.sh uses the same placeholder.
+      MAX_MODEL_LEN: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the Compose file for every profile
+        # "config" only reads the file: it pulls no image and starts nothing.
+        run: |
+          cp .env.vllm.example .env.vllm
+          profiles="$(docker compose --env-file .env.vllm config --profiles)"
+          # The empty profile checks the services that run without one.
+          while IFS= read -r profile; do
+            echo "profile: ${profile:-(none)}"
+            docker compose --env-file .env.vllm ${profile:+--profile "${profile}"} config --quiet
+          done <<< "${profiles}"$'\n'
