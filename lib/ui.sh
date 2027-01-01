@@ -72,6 +72,10 @@ $(term_paint bold "Model")
   download       Download the selected model (and its Draft model)
   status         Show what is running, selected and downloaded
 
+$(term_paint bold "Hermes gateway") (for Hermes Desktop, off by default)
+  hermes on      Turn it on; it uses the running model and keeps its state
+  hermes off     Turn it off; its sessions and password are kept
+
 $(term_paint bold "Maintenance")
   reset-metrics  Delete all metrics history (refused while vLLM runs)
                    --yes   skip the confirmation

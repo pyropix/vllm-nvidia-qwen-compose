@@ -7,6 +7,9 @@ require_defined term_paint || return 1
 
 # host:port vLLM listens on; all variants share it. The shell scripts take it from here.
 VLLM_ADDR="localhost:8000"
+# Port the Hermes gateway listens on for Hermes Desktop.
+# shellcheck disable=SC2034 # used by lib/hermes.sh
+HERMES_PORT=9120
 VLLM_MODELS_URL="http://${VLLM_ADDR}/v1/models"
 
 # Print the GET /v1/models response; fails while vLLM does not answer.

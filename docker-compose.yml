@@ -189,6 +189,38 @@ services:
       --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE"}'
       --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
 
+  # Optional agent backend for Hermes Desktop, turned on with
+  # `./vllm-serve.sh hermes on`. Not a vLLM Service, so its name has no vllm-.
+  hermes-gateway:
+    profiles: [hermes-gateway]
+    # Pinned: start always pulls, and a new version may migrate the saved state.
+    image: nousresearch/hermes-agent:v1.1.3
+    container_name: vllm-hermes-gateway
+    restart: unless-stopped
+    network_mode: host
+    command: ["gateway", "run"]
+    volumes:
+      # Not ~/.hermes: two Hermes installs must not share their state.
+      - ~/.hermes-vllm:/opt/data
+      - ./hermes/managed:/opt/managed:ro
+    env_file:
+      # Holds the sign-in. Optional, so that nothing else needs the file.
+      - path: .env.hermes
+        required: false
+    environment:
+      HERMES_UID: "${HERMES_UID:-1000}"
+      HERMES_GID: "${HERMES_GID:-1000}"
+      HERMES_MANAGED_DIR: /opt/managed
+      # Hermes needs its separate API (port 8642) for scheduled jobs.
+      API_SERVER_HOST: 127.0.0.1
+      # Changes with the managed config, so that Compose recreates the container.
+      CONFIG_REVISION: "${HERMES_CONFIG_REVISION:-}"
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+          cpus: "4.0"
+
   prometheus:
     image: prom/prometheus:latest
     container_name: vllm-prometheus

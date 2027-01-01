@@ -22,6 +22,8 @@ source "${SCRIPT_DIR}/lib/download.sh"
 source "${SCRIPT_DIR}/lib/status.sh"
 # shellcheck source=lib/metrics.sh
 source "${SCRIPT_DIR}/lib/metrics.sh"
+# shellcheck source=lib/hermes.sh
+source "${SCRIPT_DIR}/lib/hermes.sh"
 # shellcheck source=lib/serve.sh
 source "${SCRIPT_DIR}/lib/serve.sh"
 # shellcheck source=lib/tools.sh
@@ -37,6 +39,7 @@ case "${1:-}" in
   logs)           cmd_logs ;;
   ready)          cmd_ready "${2:-}" ;;
   stop)           cmd_stop "${2:-}" ;;
+  hermes)         cmd_hermes "${2:-}" ;;
   reset-metrics)  cmd_reset_metrics "${2:-}" ;;
   pi)             cmd_pi ;;
   link)           cmd_link ;;

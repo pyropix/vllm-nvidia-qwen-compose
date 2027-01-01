@@ -1,0 +1,99 @@
+# shellcheck shell=bash
+# Hermes module: the optional Hermes gateway that runs alongside a Service.
+# Sourced by vllm-serve.sh.
+require_defined SCRIPT_DIR ENV_FILE MODELS_FILE VLLM_ADDR HERMES_PORT || return 1
+require_defined load_env set_env_var compose require_jq registry_lookup_service running_service || return 1
+
+HERMES_ENV_FILE="${SCRIPT_DIR}/.env.hermes"
+# Mounted as a directory: a mounted file would keep showing the old content
+# after the rename in hermes_write_config.
+HERMES_CONFIG_FILE="${SCRIPT_DIR}/hermes/managed/config.yaml"
+
+hermes_has_password() {
+  grep -qs '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=.' "${HERMES_ENV_FILE}"
+}
+
+# Create the sign-in on first use and show it once.
+hermes_ensure_password() {
+  hermes_has_password && return
+  local password user
+  password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  # Restrict the file before the password goes in.
+  touch "${HERMES_ENV_FILE}"
+  chmod 600 "${HERMES_ENV_FILE}"
+  # $a\ ends the last line, should it lack its newline.
+  sed -i -e '/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=/d' -e '$a\' "${HERMES_ENV_FILE}"
+  grep -q '^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=.' "${HERMES_ENV_FILE}" \
+    || echo "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin" >>"${HERMES_ENV_FILE}"
+  echo "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=${password}" >>"${HERMES_ENV_FILE}"
+  user="$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p' "${HERMES_ENV_FILE}" | tail -n 1)"
+  echo "Sign in to the Hermes gateway as user ${user} with password ${password}"
+  echo "(shown only once; stored in ${HERMES_ENV_FILE})"
+}
+
+# hermes_write_config MODEL_ID: generate the managed config, whose keys win
+# over Hermes' own config.yaml (ADR 0006). JSON is valid YAML.
+hermes_write_config() {
+  require_jq
+  local tmp="${HERMES_CONFIG_FILE}.tmp"
+  mkdir -p "$(dirname "${HERMES_CONFIG_FILE}")" || return 1
+  jq --arg id "$1" --arg url "http://${VLLM_ADDR}/v1" --argjson port "${HERMES_PORT}" '
+    .[] | select(.id == $id)
+    | {context_length: .context, supports_vision: true} as $model
+    | {
+        model: ({default: $id, provider: "custom:vllm", base_url: $url} + $model),
+        providers: {vllm: {name: "vllm", base_url: $url, api_key: "vllm", models: {($id): $model}}},
+        webapp: {enabled: true, host: "0.0.0.0", port: $port}
+      }' "${MODELS_FILE}" >"${tmp}" || return 1
+  mv "${tmp}" "${HERMES_CONFIG_FILE}"
+}
+
+# hermes_up MODEL_ID: start the gateway with MODEL_ID as its default model, or
+# recreate it when that changed. Returns on the first failure by itself, as
+# callers may run it where bash ignores errexit.
+hermes_up() {
+  local revision
+  hermes_write_config "$1" || return 1
+  # Created here, or Docker would create it owned by root. Hermes keeps API keys
+  # in it.
+  mkdir -p -m 700 "${HOME}/.hermes-vllm" || return 1
+  # Compose doesn't notice a changed file, but it does notice this variable.
+  revision="$(sha256sum <"${HERMES_CONFIG_FILE}")" || return 1
+  compose --profile hermes-gateway pull hermes-gateway || return 1
+  HERMES_CONFIG_REVISION="${revision%% *}" HERMES_UID="$(id -u)" HERMES_GID="$(id -g)" \
+    compose --profile hermes-gateway up --detach --no-deps hermes-gateway
+}
+
+hermes_on() {
+  local service owner=""
+  service="$(running_service)"
+  if [[ -n "${service}" ]]; then
+    owner="$(registry_lookup_service "${service}")"
+    if [[ -z "${owner}" ]]; then
+      echo "Error: the running ${service} is not in ${MODELS_FILE}." >&2
+      return 1
+    fi
+  fi
+  hermes_ensure_password
+  set_env_var HERMES_GATEWAY 1
+  if [[ -z "${service}" ]]; then
+    echo "The Hermes gateway is on. It starts with the next start, as no model is running."
+    return
+  fi
+  hermes_up "${owner%%$'\t'*}"
+}
+
+hermes_off() {
+  set_env_var HERMES_GATEWAY ""
+  compose --profile hermes-gateway rm --stop --force hermes-gateway
+  echo "The Hermes gateway is off. Its sessions and password are kept."
+}
+
+cmd_hermes() {
+  load_env
+  case "${1:-}" in
+    on)   hermes_on ;;
+    off)  hermes_off ;;
+    *)    echo "Usage: $(basename "$0") hermes on|off" >&2; return 1 ;;
+  esac
+}
