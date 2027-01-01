@@ -46,7 +46,7 @@ jobs:
         run: |
           scripts="$({
             git ls-files '*.sh' '*.bash'
-            git grep -nE '^#!.*[/ ](ba|da|k)?sh( |$)' | sed -n 's/^\([^:]*\):1:.*/\1/p'
+            git grep -nE '^#!.*[/ ](ba|da|k)?sh( |$)' | sed -n 's/:1:#!.*//p'
           } | sort -u)"
           mapfile -t files <<< "${scripts}"
           shellcheck --version
@@ -68,8 +68,16 @@ jobs:
         run: |
           cp .env.vllm.example .env.vllm
           profiles="$(docker compose --env-file .env.vllm config --profiles)"
-          # The empty profile checks the services that run without one.
+          # The empty profile checks the Compose entries that have no profile.
           while IFS= read -r profile; do
             echo "profile: ${profile:-(none)}"
-            docker compose --env-file .env.vllm ${profile:+--profile "${profile}"} config --quiet
+            output="$(docker compose --env-file .env.vllm ${profile:+--profile "${profile}"} config --quiet 2>&1)" || {
+              echo "${output}"
+              exit 1
+            }
+            echo "${output}"
+            # Compose only warns about an unset variable, such as a misspelled one.
+            if [[ "${output}" == *"variable is not set"* ]]; then
+              exit 1
+            fi
           done <<< "${profiles}"$'\n'
