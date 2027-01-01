@@ -66,6 +66,9 @@ To add a model or variant, add an entry with its `service` and `context` to `mod
 | **Qwen3.8** 27B (nvidia)     | [nvidia/Qwen3.8-27B-NVFP4](https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4)           | DFlash2 speculative decoding                       |
 | **Qwen3.8** 27B (nvidia, `:instanttensor`) | [nvidia/Qwen3.8-27B-NVFP4](https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4) | same as above on `eugr/spark-vllm`, `instanttensor` loader |
 | **Qwen3.8** 27B (unsloth)    | [unsloth/Qwen3.8-27B-NVFP4](https://huggingface.co/unsloth/Qwen3.8-27B-NVFP4)         | DSpark speculative decoding, YaRN context extension    |
+| **Qwen4** 35B-A3B (nvidia)   | [nvidia/Qwen4-35B-A3B-NVFP4](https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4)       | built-in MTP, pinned `eugr/spark-vllm` image, not yet verified on a DGX Spark |
+
+The Qwen4 service is not yet verified on a DGX Spark. [docs/profiles.md](docs/profiles.md#qwen4-35b-a3b) covers its pinned image, offline setting, memory budget and the limits of its published benchmarks.
 
 ## Observability
 

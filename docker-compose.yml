@@ -162,6 +162,36 @@ services:
       --speculative-config '{"method":"dspark","model":"${DRAFT_MODEL_ID:-}","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}'
       --hf-overrides '{"text_config":{"rope_parameters":{"mrope_interleaved":true,"mrope_section":[11,11,10],"rope_type":"yarn","rope_theta":10000000,"partial_rotary_factor":0.25,"factor":4.0,"original_max_position_embeddings":262144}}}'
 
+  vllm-nv-qwen4-35B-A3B-NVFP4:
+    profiles: [vllm-nv-qwen4-35B-A3B-NVFP4]
+    container_name: vllm-nv-qwen4-35B-A3B-NVFP4
+    <<: *defaults
+    image: eugr/spark-vllm:nightly-20270101
+    environment:
+      CUTE_DSL_ARCH: sm_121a
+      FLASHINFER_DISABLE_VERSION_CHECK: "1"
+      VLLM_MARLIN_USE_ATOMIC_ADD: "1"
+      VLLM_USE_RUST_FRONTEND: "0"
+      HF_HUB_OFFLINE: "1"
+    command: >
+      vllm serve ${MODEL_ID}
+      --host 0.0.0.0
+      --port 8000
+      --tensor-parallel-size "1"
+      --trust-remote-code
+      --kv-cache-dtype fp8
+      --gpu-memory-utilization "0.55"
+      --max-model-len "${MAX_MODEL_LEN:?run ./vllm-serve.sh select}"
+      --max-num-seqs "4"
+      --max-num-batched-tokens "4096"
+      --load-format instanttensor
+      --tokenizer-mode qwen4
+      --reasoning-parser qwen4
+      --enable-auto-tool-choice
+      --tool-call-parser qwen4
+      --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE"}'
+      --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
+
   prometheus:
     image: prom/prometheus:latest
     container_name: vllm-prometheus
