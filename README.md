@@ -54,8 +54,9 @@ curl http://localhost:8000/v1/chat/completions \
 - `context`, the context window in tokens.
 - Optional `variants`, a list of `{"name", "service"}` objects. Each variant is a separate service for the same model.
 - An optional `draft` model for speculative decoding.
+- An optional `thinkingLevelMap`, for a model that rejects some of pi's thinking levels (see [docs/profiles.md](docs/profiles.md)).
 
-`select` writes `MODEL_ID`, `MODEL_VARIANT`, `DRAFT_MODEL_ID` and `MAX_MODEL_LEN` to `.env.vllm`. Compose passes `MAX_MODEL_LEN` as `--max-model-len`, and the pi extension reads `context` for its `contextWindow`. `download` also fetches the draft model. The script needs `jq` to read `models.json`.
+`select` writes `MODEL_ID`, `MODEL_VARIANT`, `DRAFT_MODEL_ID` and `MAX_MODEL_LEN` to `.env.vllm`. Compose passes `MAX_MODEL_LEN` as `--max-model-len`, and the pi extension reads `context` for its `contextWindow` and passes `thinkingLevelMap` on to pi. `download` also fetches the draft model. The script needs `jq` to read `models.json`.
 
 To add a model or variant, add an entry with its `service` and `context` to `models.json`, and add a matching service and profile to `docker-compose.yml`.
 

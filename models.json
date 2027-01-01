@@ -16,5 +16,10 @@
     "context": 1048576,
     "draft": "Doopeworld/Qwen3.8-27B-DSpark-vLLM"
   },
-  {"id": "nvidia/Qwen4-35B-A3B-NVFP4", "service": "vllm-nv-qwen4-35B-A3B-NVFP4", "context": 1048576}
+  {
+    "id": "nvidia/Qwen4-35B-A3B-NVFP4",
+    "service": "vllm-nv-qwen4-35B-A3B-NVFP4",
+    "context": 1048576,
+    "thinkingLevelMap": {"off": "none", "minimal": null, "medium": null, "xhigh": "xhigh"}
+  }
 ]
