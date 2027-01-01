@@ -1,6 +1,6 @@
 # vLLM
 
-Serves Qwen3.x models (see `models.json`) via `docker-compose.yml` on NVIDIA GB10 (sm_121a).
+Serves Qwen3.x and Qwen4 models (see `models.json`) via `docker-compose.yml` on NVIDIA GB10 (sm_121a).
 OpenAI-compatible API: `http://localhost:8000`. Quickstart: `README.md`; launch flags per model: `docker-compose.yml` (details: `docs/profiles.md`).
 
 ## Workflow

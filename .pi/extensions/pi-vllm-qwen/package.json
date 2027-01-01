@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Registers the local vLLM Qwen 3.x endpoint as a Pi provider",
+  "description": "Registers the local vLLM Qwen3.x and Qwen4 endpoint as a Pi provider",
   "keywords": [
     "pi-package"
   ],
