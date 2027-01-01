@@ -1,4 +1,4 @@
 {
   "defaultProvider": "vllm-qwen",
-  "defaultModel": "nvidia/Qwen3.8-27B-NVFP4"
+  "defaultModel": "nvidia/Qwen4-35B-A3B-NVFP4"
 }
