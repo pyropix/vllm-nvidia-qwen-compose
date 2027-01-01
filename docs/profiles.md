@@ -15,7 +15,7 @@ Compose declares `MAX_MODEL_LEN` as required (`${MAX_MODEL_LEN:?...}`). If it is
 
 ## Shared settings
 
-`x-defaults` in `docker-compose.yml` sets the image, volumes, env file, GPU access and the environment variables `CUTE_DSL_ARCH=sm_121a`, `FLASHINFER_DISABLE_VERSION_CHECK=1` and `VLLM_MARLIN_USE_ATOMIC_ADD=1`. A service with its own `environment` repeats these variables.
+`x-defaults` in `docker-compose.yml` sets the image, volumes, env file, GPU access and the environment variables `CUTE_DSL_ARCH=sm_121a`, `FLASHINFER_DISABLE_VERSION_CHECK=1` and `VLLM_MARLIN_USE_ATOMIC_ADD=1`. A service with its own `environment` replaces that map, so it merges the variables back with `<<: *default-env`.
 
 Launch flags are set in each service's `command`, so they are shared only by convention:
 

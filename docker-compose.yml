@@ -15,7 +15,7 @@ x-defaults: &defaults
     - ~/.cache/torchinductor:/tmp/torchinductor_root
   env_file:
     - .env.vllm
-  environment:
+  environment: &default-env
     CUTE_DSL_ARCH: sm_121a
     FLASHINFER_DISABLE_VERSION_CHECK: "1"
     VLLM_MARLIN_USE_ATOMIC_ADD: "1"
@@ -140,9 +140,7 @@ services:
     container_name: vllm-us-qwen3.8-27B-NVFP4
     <<: *defaults
     environment:
-      CUTE_DSL_ARCH: sm_121a
-      FLASHINFER_DISABLE_VERSION_CHECK: "1"
-      VLLM_MARLIN_USE_ATOMIC_ADD: "1"
+      <<: *default-env
       VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
     command: >
       ${MODEL_ID}
@@ -168,9 +166,7 @@ services:
     <<: *defaults
     image: eugr/spark-vllm:nightly-20270101
     environment:
-      CUTE_DSL_ARCH: sm_121a
-      FLASHINFER_DISABLE_VERSION_CHECK: "1"
-      VLLM_MARLIN_USE_ATOMIC_ADD: "1"
+      <<: *default-env
       VLLM_USE_RUST_FRONTEND: "0"
       HF_HUB_OFFLINE: "1"
     command: >
