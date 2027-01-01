@@ -38,6 +38,7 @@ sandbox_new() {
   : >"${STUB_DOCKER_LOGS}"
   : >"${STUB_CURL_OUT}"
   cp "${REPO_DIR}/vllm-serve.sh" "${SANDBOX}/vllm-serve.sh"
+  cp "${REPO_DIR}/setup-cli.sh" "${SANDBOX}/setup-cli.sh"
   cp -r "${REPO_DIR}/lib" "${SANDBOX}/lib"
   cat >"${SANDBOX}/models.json" <<'JSON'
 [

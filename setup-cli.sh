@@ -3,11 +3,13 @@ set -euo pipefail
 
 ## Install / manage the Hugging Face CLI, pi agent CLI and jq (read by vllm-serve.sh)
 
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib/term.sh
+source "${SCRIPT_DIR}/lib/term.sh"
+
 HF_CLI_BIN="${HOME}/.local/bin/hf"
 HF_CLI_DIR="${HF_HOME:+${HF_HOME}/cli}"
 HF_CLI_DIR="${HF_CLI_DIR:-${HOME}/.hf-cli}"
-
-
 
 ## Hugging Face CLI
 # Source: https://huggingface.co/docs/huggingface_hub/en/guides/cli
@@ -82,59 +84,119 @@ cmd_jq_check() {
 }
 
 usage() {
-  echo "Usage: $(basename "$0") [hf-install|hf-reinstall|hf-with-transformers|hf-check|hf-uninstall|pi-install|pi-check|pi-update|pi-uninstall|jq-install|jq-check]"
+  cat <<USAGE
+Usage: $(basename "$0") [command]
+
+Run without a command for an interactive menu.
+
+$(term_paint bold "Hugging Face CLI (hf): downloads the models")
+  hf-install            Install hf (reuses an existing virtual environment)
+  hf-reinstall          Recreate the virtual environment
+  hf-with-transformers  Install hf with the transformers extra
+  hf-check              Show whether hf is installed, and its version
+  hf-uninstall          Remove hf and its virtual environment
+
+$(term_paint bold "pi agent CLI (pi): coding agent for the local server")
+  pi-install            Install pi
+  pi-check              Show whether pi is installed, and its version
+  pi-update             Update pi to the latest version
+  pi-uninstall          Remove pi (keeps ~/.pi config)
+
+$(term_paint bold "jq: reads models.json, required by vllm-serve.sh")
+  jq-install            Install jq via apt (asks for your sudo password)
+  jq-check              Show whether jq is installed, and its version
+USAGE
+}
+
+# Print the installed version of hf, pi or jq (empty when not installed).
+tool_version() {
+  local version=""
+  case "$1" in
+    hf) [[ ! -x "${HF_CLI_BIN}" ]] || version="$("${HF_CLI_BIN}" version 2>/dev/null)" || version="unknown version" ;;
+    pi) ! command -v pi &>/dev/null || version="$(pi --version 2>/dev/null)" || version="unknown version" ;;
+    jq) ! command -v jq &>/dev/null || version="$(jq --version 2>/dev/null)" || version="unknown version" ;;
+  esac
+  # "version=2.9.0" (hf) and "jq-1.7" become plain numbers.
+  version="${version%%$'\n'*}"
+  version="${version#version=}"
+  echo "${version#jq-}"
+}
+
+# print_tool_row NUMBER TOOL PURPOSE
+print_tool_row() {
+  local version style=good
+  version="$(tool_version "$2")"
+  [[ -n "${version}" ]] || { version="not installed"; style=warn; }
+  echo "  $(term_paint key "$1)") $(printf '%-4s' "$2")  $(term_paint "${style}" "$(printf '%-15s' "${version}")")  $3"
+}
+
+# confirm_uninstall WHAT COMMAND: run COMMAND after an explicit yes.
+confirm_uninstall() {
+  if term_confirm "Remove $1?"; then
+    "$2"
+  else
+    echo "Nothing removed."
+  fi
+}
+
+# Show one tool and the actions that apply to it. Returns to the tool list
+# after an action. Exits at end of input: a failure status would need a || in
+# the caller, which would turn errexit off for every action (see term_run).
+tool_menu() {
+  local tool="$1" version
+  version="$(tool_version "${tool}")"
   echo ""
-  echo "Hugging Face CLI:"
-  echo "  hf-install           Install the hf CLI (reuses existing venv if present)"
-  echo "  hf-reinstall         Recreate the hf CLI virtual environment (--force)"
-  echo "  hf-with-transformers Install the hf CLI with the transformers extra"
-  echo "  hf-check             Show whether the hf CLI is installed and its version"
-  echo "  hf-uninstall         Remove the hf CLI and its virtual environment"
+  echo "$(term_paint bold "${tool}")  ${version:-not installed}"
   echo ""
-  echo "pi agent CLI:"
-  echo "  pi-install           Install the pi agent CLI"
-  echo "  pi-check             Show whether the pi agent CLI is installed and its version"
-  echo "  pi-update            Update the pi agent CLI to the latest version"
-  echo "  pi-uninstall         Remove the pi agent CLI (keeps ~/.pi config)"
+  case "${tool}:${version:+installed}" in
+    hf:)          term_menu_row "" i "install" t "install with transformers" b "back" ;;
+    hf:installed) term_menu_row "" r "reinstall" t "add transformers" u "uninstall" b "back" ;;
+    pi:)          term_menu_row "" i "install" b "back" ;;
+    pi:installed) term_menu_row "" r "update" u "uninstall" b "back" ;;
+    jq:)          term_menu_row "" i "install with apt (sudo)" b "back" ;;
+    jq:installed) echo "  Nothing to do: apt keeps jq up to date."; return 0 ;;
+  esac
   echo ""
-  echo "jq:"
-  echo "  jq-install           Install jq via apt (needed to read models.json)"
-  echo "  jq-check             Show whether jq is installed and its version"
-  echo ""
-  echo "Run without arguments for an interactive menu."
+  while true; do
+    term_read_choice "> " || exit 0
+    case "${tool}:${version:+installed}:${REPLY,,}" in
+      hf::i)           term_run cmd_hf_install ;;
+      hf:*:t)          term_run cmd_hf_with_transformers ;;
+      hf:installed:r)  term_run cmd_hf_reinstall ;;
+      hf:installed:u)  term_run confirm_uninstall "${HF_CLI_BIN} and ${HF_CLI_DIR}" cmd_hf_uninstall ;;
+      pi::i)           term_run cmd_pi_install ;;
+      pi:installed:r)  term_run cmd_pi_update ;;
+      pi:installed:u)  term_run confirm_uninstall "the pi agent CLI (keeps ~/.pi config)" cmd_pi_uninstall ;;
+      jq::i)           term_run cmd_jq_install ;;
+      *:b|*:q)         return 0 ;;
+      *:)              continue ;;
+      *)               echo "Unknown choice: ${REPLY}"; continue ;;
+    esac
+    # A new install may be at a path bash has not looked up yet.
+    hash -r
+    return 0
+  done
 }
 
 menu() {
-  local actions=(
-    "install hf CLI" "reinstall hf CLI (force)" "install hf CLI with transformers"
-    "check hf CLI" "uninstall hf CLI"
-    "install pi agent CLI" "check pi agent CLI" "update pi agent CLI" "uninstall pi agent CLI"
-    "install jq" "check jq"
-  )
   while true; do
     echo ""
-    echo "Install & manage CLIs — choose an action:"
-    echo "  (type 'q' to quit)"
-    select action in "${actions[@]}"; do
-      if [[ "${REPLY}" == "q" ]]; then
-        return
-      fi
-      case "${action}" in
-        "install hf CLI")                   cmd_hf_install ;;
-        "reinstall hf CLI (force)")         cmd_hf_reinstall ;;
-        "install hf CLI with transformers") cmd_hf_with_transformers ;;
-        "check hf CLI")                     cmd_hf_check ;;
-        "uninstall hf CLI")                 cmd_hf_uninstall ;;
-        "install pi agent CLI")             cmd_pi_install ;;
-        "check pi agent CLI")               cmd_pi_check ;;
-        "update pi agent CLI")               cmd_pi_update ;;
-        "uninstall pi agent CLI")            cmd_pi_uninstall ;;
-        "install jq")                        cmd_jq_install ;;
-        "check jq")                          cmd_jq_check ;;
-        *)                                   echo "Invalid selection." ;;
-      esac
-      break
-    done
+    term_paint bold "Command-line tools for vllm-serve"
+    echo ""
+    echo ""
+    print_tool_row 1 hf "downloads the models"
+    print_tool_row 2 pi "coding agent for the local server (optional)"
+    print_tool_row 3 jq "reads models.json (required)"
+    echo ""
+    term_read_choice "Tool (1-3), or q to quit: " || return 0
+    case "${REPLY,,}" in
+      "")    ;;
+      1|hf)  tool_menu hf ;;
+      2|pi)  tool_menu pi ;;
+      3|jq)  tool_menu jq ;;
+      q)     return 0 ;;
+      *)     echo "Unknown choice: ${REPLY}" ;;
+    esac
   done
 }
 
