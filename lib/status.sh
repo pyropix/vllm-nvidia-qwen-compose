@@ -1,12 +1,18 @@
 # shellcheck shell=bash
 # Readiness and status module: the vLLM URL, the /v1/models ready check,
-# running-service detection and status rendering. Sourced by vllm-serve.sh.
+# running-service detection, the state of the Hermes gateway and status
+# rendering. Sourced by vllm-serve.sh.
 require_defined load_env compose download_state || return 1
 require_defined registry_load registry_ids registry_draft registry_context registry_lookup_service || return 1
 require_defined term_paint || return 1
 
-# host:port vLLM listens on; all variants share it. The shell scripts take it from here.
+# host:port vLLM is published on; all variants share it. The shell scripts take it from here.
 VLLM_ADDR="localhost:8000"
+# The same for containers on a network with vLLM (see docker-compose.yml).
+# shellcheck disable=SC2034 # used by the metrics and Hermes modules
+VLLM_INTERNAL_ADDR="vllm:${VLLM_ADDR##*:}"
+# Port the Hermes gateway listens on for Hermes Desktop.
+HERMES_PORT=9120
 VLLM_MODELS_URL="http://${VLLM_ADDR}/v1/models"
 
 # Print the GET /v1/models response; fails while vLLM does not answer.
@@ -30,12 +36,17 @@ ready_summary() {
   fi
 }
 
-# Print the running vLLM services (one per line). A crash-looping container
+# Print every running Compose service (one per line). A crash-looping container
 # ("restarting") counts: it holds the Service and has to be stopped. Fails when
 # docker compose does, so that callers don't mistake that for "none running".
+running_services() {
+  compose --profile '*' ps --status running --status restarting --format '{{.Service}}'
+}
+
+# Print the running vLLM services (one per line). Fails like running_services.
 running_vllm_services() {
   local svc services
-  services="$(compose --profile '*' ps --status running --status restarting --format '{{.Service}}')" || return 1
+  services="$(running_services)" || return 1
   while IFS= read -r svc; do
     [[ "${svc}" == vllm-* ]] && echo "${svc}"
   done <<<"${services}"
@@ -48,6 +59,41 @@ running_service() {
   local services
   services="$(running_vllm_services)" || return 1
   echo "${services%%$'\n'*}"
+}
+
+# Print the state of the Hermes gateway: off (the setting), stopped, starting
+# (or not answering), running or unknown. Never fails, as it is optional.
+hermes_state() {
+  local services
+  if [[ -z "${HERMES_GATEWAY:-}" ]]; then
+    echo off
+  elif ! services="$(running_services)"; then
+    echo unknown
+  elif ! grep -qx hermes-gateway <<<"${services}"; then
+    echo stopped
+  elif curl -fsS --max-time 5 "http://localhost:${HERMES_PORT}/api/health" >/dev/null 2>&1; then
+    echo running
+  else
+    echo starting
+  fi
+}
+
+# Print a hermes_state in words.
+hermes_state_text() {
+  case "$1" in
+    stopped)   echo "on, but not running" ;;
+    starting)  echo "not answering (still starting?)" ;;
+    unknown)   echo "unknown (docker compose failed)" ;;
+    *)         echo "$1" ;;
+  esac
+}
+
+# Print the URL to enter in Hermes Desktop on another machine: the address this
+# host uses towards its default route (nothing is sent), else its name.
+hermes_url() {
+  local host
+  host="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || host=""
+  echo "http://${host:-$(uname -n)}:${HERMES_PORT}"
 }
 
 # Print one "label  value" row of the status table.
@@ -181,7 +227,7 @@ cmd_status() {
         status_row "Selected" "no (differs from selection)"
       fi
     done <<<"${running}"
-    # All variants share host port 8000, so one readiness line covers them.
+    # All variants share one address, so one readiness line covers them.
     status_row "Ready" "$(ready_summary)"
     status_row "API" "http://${VLLM_ADDR}/v1"
   fi
@@ -191,6 +237,13 @@ cmd_status() {
   status_row "Model ID" "${selected:--}"
   status_row "Draft" "${draft:--}"
   status_row "Download" "${download}"
+  echo ""
+  term_paint bold "Hermes gateway"
+  echo ""
+  local gateway
+  gateway="$(hermes_state)"
+  status_row "Gateway" "$(hermes_state_text "${gateway}")"
+  [[ "${gateway}" == off ]] || status_row "URL" "$(hermes_url)"
   echo ""
   term_paint bold "Downloads"
   echo ""

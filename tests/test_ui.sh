@@ -229,4 +229,54 @@ test_piped_output_has_no_colour_codes() {
   assert_out_lacks $'\e['
 }
 
+# turn_on_gateway: the saved setting only, as the menu reads it.
+turn_on_gateway() { echo 'HERMES_GATEWAY=1' >>"${SANDBOX}/.env.vllm"; }
+
+test_menu_offers_gateway_on_when_off() {
+  run_script --stdin $'x\nb\nq\n'
+  assert_out_contains "g) turn on"
+  assert_out_lacks "o) turn off"
+  assert_out_lacks ":9120"
+  assert_out_contains "a) stop vLLM and monitoring"$'\n'
+}
+
+test_menu_shows_running_gateway() {
+  turn_on_gateway
+  echo hermes-gateway >"${STUB_DOCKER_PS}"
+  run_script --stdin $'x\nb\nq\n'
+  assert_out_contains "Hermes  running  http://"
+  assert_out_contains "o) turn off"
+  assert_out_contains "h) logs"
+  assert_out_lacks "g) turn on"
+  assert_out_contains "a) stop vLLM, monitoring and the Hermes gateway"
+}
+
+test_menu_shows_gateway_not_answering() {
+  turn_on_gateway
+  echo hermes-gateway >"${STUB_DOCKER_PS}"
+  export STUB_CURL_FAIL=1
+  run_script --stdin $'q\n'
+  assert_out_contains "Hermes  not answering"
+}
+
+# A gateway that failed to start can be started from the menu.
+test_menu_offers_start_of_missing_gateway() {
+  turn_on_gateway
+  run_script --stdin $'q\n'
+  assert_out_contains "on, but not running"
+  assert_out_contains "g) start"
+  assert_out_contains "o) turn off"
+}
+
+test_menu_gateway_actions_return_to_menu() {
+  echo "${SVC_A}" >"${STUB_DOCKER_PS}"
+  export STUB_DOCKER_FAIL=" pull"
+  run_script --stdin $'g\nh\no\n?\nq\n'
+  assert_status 0
+  assert_log_contains "pull hermes-gateway"
+  assert_log_contains "logs hermes-gateway hermes-proxy --follow"
+  assert_log_contains "rm --stop --force hermes-gateway"
+  assert_out_contains "Unknown choice: ?"
+}
+
 run_tests

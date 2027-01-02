@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Stub docker: log argv; `ps` prints the canned lines from $STUB_DOCKER_PS,
 # `logs` prints the canned lines from $STUB_DOCKER_LOGS.
-echo "docker $*" >>"${STUB_LOG}"
-echo "docker-env MAX_MODEL_LEN=${MAX_MODEL_LEN-}" >>"${STUB_LOG}"
+{
+  echo "docker $*"
+  echo "docker-env MAX_MODEL_LEN=${MAX_MODEL_LEN-}"
+  echo "docker-env HERMES_CONFIG_REVISION=${HERMES_CONFIG_REVISION-}"
+  echo "docker-env HERMES_PROXY_REVISION=${HERMES_PROXY_REVISION-}"
+} >>"${STUB_LOG}"
 for arg in "$@"; do
   if [[ "${arg}" == ps ]]; then cat "${STUB_DOCKER_PS}"; fi
   if [[ "${arg}" == logs ]]; then cat "${STUB_DOCKER_LOGS}"; fi

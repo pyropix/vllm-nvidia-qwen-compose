@@ -40,6 +40,9 @@ sandbox_new() {
   cp "${REPO_DIR}/vllm-serve.sh" "${SANDBOX}/vllm-serve.sh"
   cp "${REPO_DIR}/setup-cli.sh" "${SANDBOX}/setup-cli.sh"
   cp -r "${REPO_DIR}/lib" "${SANDBOX}/lib"
+  cp -r "${REPO_DIR}/relay" "${SANDBOX}/relay"
+  mkdir "${SANDBOX}/hermes-proxy"
+  cp "${REPO_DIR}/hermes-proxy/allowlist.example" "${SANDBOX}/hermes-proxy/"
   cat >"${SANDBOX}/models.json" <<'JSON'
 [
   {"id": "nvidia/Qwen-A", "service": "vllm-alpha", "context": 1001, "draft": "z-lab/Draft-A",
@@ -167,6 +170,20 @@ vllm_addr() {
     source_modules "${REPO_DIR}"
     echo "${VLLM_ADDR}"
   )
+}
+
+# compose_block NAME: print an entry of the real compose file with its body.
+compose_block() {
+  awk -v name="$1" '
+    match($0, /^ */) { indent = RLENGTH }
+    found && NF && indent <= depth { exit }
+    !found && $0 ~ "^ *" name ":" { found = 1; depth = indent }
+    found' "${REPO_DIR}/docker-compose.yml"
+}
+
+# compose_ports NAME: print the ports an entry publishes, one per line.
+compose_ports() {
+  compose_block "$1" | awk '/^    ports:/ { on = 1; next } /^ {0,4}[^ ]/ { on = 0 } on && /^ *-/ { print $2 }'
 }
 
 # Record a failure. Tests run in a subshell (see run_tests), so the flag is a file.

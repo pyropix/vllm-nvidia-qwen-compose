@@ -1,6 +1,6 @@
 # vLLM address: one value, checked, not generated
 
-`VLLM_ADDR` in `lib/status.sh` is the reference value for the host:port vLLM listens on. The other files that need the address keep their own literal. These are the `--port` of every Service in `docker-compose.yml`, `BASE_URL` in the pi extension and `baseUrl` in `settings/.pi/agent/models.json`. A test asserts that each of them matches `VLLM_ADDR`. Nothing is generated from it, and the port can't be configured.
+`VLLM_ADDR` in `lib/status.sh` is the reference value for the host:port vLLM listens on. The other files that need the address keep their own literal. These are the `--port` of every Service and the relay's published port in `docker-compose.yml`, the ports in `relay/vllm.cfg`, `BASE_URL` in the pi extension and `baseUrl` in `settings/.pi/agent/models.json`. A test asserts that each of them matches `VLLM_ADDR`. Nothing checked in is generated from it (files written at runtime are, see [ADR 0006](0006-hermes-managed-config-generated.md)), and the port can't be configured.
 
 ## Considered options
 

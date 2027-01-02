@@ -4,7 +4,16 @@
 x-defaults: &defaults
   image: vllm/vllm-openai:latest-aarch64
   restart: unless-stopped
-  network_mode: host
+  # No route to the host, the LAN or the internet (ADR 0007). Whichever Service
+  # runs is "vllm" to the relay and the Hermes gateway, and to Prometheus.
+  networks:
+    internal:
+      aliases: [vllm]
+    metrics:
+      aliases: [vllm]
+  # Raw packets could reach the host's link-local IPv6 address.
+  cap_drop: [NET_RAW]
+  security_opt: [no-new-privileges]
   volumes:
     - ~/.cache/huggingface:/root/.cache/huggingface
     - ~/.cache/vllm:/root/.cache/vllm
@@ -19,6 +28,9 @@ x-defaults: &defaults
     CUTE_DSL_ARCH: sm_121a
     FLASHINFER_DISABLE_VERSION_CHECK: "1"
     VLLM_MARLIN_USE_ATOMIC_ADD: "1"
+    # There is no internet access. Offline, vLLM would report the snapshot path
+    # as the model, so every Service also passes --served-model-name.
+    HF_HUB_OFFLINE: "1"
   deploy:
     resources:
       reservations:
@@ -34,6 +46,7 @@ services:
     <<: *defaults
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -62,6 +75,7 @@ services:
     <<: *defaults
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -92,6 +106,7 @@ services:
     <<: *defaults
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -117,6 +132,7 @@ services:
     image: eugr/spark-vllm:latest
     command: >
       vllm serve ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -144,6 +160,7 @@ services:
       VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -168,7 +185,6 @@ services:
     environment:
       <<: *default-env
       VLLM_USE_RUST_FRONTEND: "0"
-      HF_HUB_OFFLINE: "1"
     command: >
       vllm serve ${MODEL_ID}
       --served-model-name ${MODEL_ID}
@@ -189,11 +205,107 @@ services:
       --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE"}'
       --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
 
+  # Optional agent backend for Hermes Desktop, turned on with
+  # `./vllm-serve.sh hermes on`. Not a vLLM Service, so its name has no vllm-.
+  hermes-gateway:
+    profiles: [hermes-gateway]
+    # Pinned: start always pulls, and a new version may migrate the saved state.
+    image: nousresearch/hermes-agent:v1.1.3
+    container_name: vllm-hermes-gateway
+    restart: unless-stopped
+    # Assume that its agent can be tricked into running any command (ADR 0007):
+    # it reaches vLLM, and through hermes-proxy the Allowlist, but nothing else.
+    networks: [internal, hermes]
+    # What the image needs to take over HERMES_UID and drop root.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: [no-new-privileges]
+    command: ["gateway", "run"]
+    volumes:
+      # Not ~/.hermes: two Hermes installs must not share their state.
+      - ~/.hermes-vllm:/opt/data
+      - ./hermes/managed:/opt/managed:ro
+    env_file:
+      # Holds the sign-in. Optional, so that nothing else needs the file.
+      - path: .env.hermes
+        required: false
+    environment:
+      HERMES_UID: "${HERMES_UID:-1000}"
+      HERMES_GID: "${HERMES_GID:-1000}"
+      HERMES_MANAGED_DIR: /opt/managed
+      # A tool that ignores these has no connection at all.
+      HTTP_PROXY: &hermes-proxy http://hermes-proxy:3128
+      HTTPS_PROXY: *hermes-proxy
+      http_proxy: *hermes-proxy
+      https_proxy: *hermes-proxy
+      NO_PROXY: &hermes-no-proxy vllm,localhost,127.0.0.1
+      no_proxy: *hermes-no-proxy
+      # Hermes needs its separate API (port 8642) for scheduled jobs.
+      API_SERVER_HOST: 127.0.0.1
+      # Changes with the managed config, so that Compose recreates the container.
+      CONFIG_REVISION: "${HERMES_CONFIG_REVISION:-}"
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+          cpus: "4.0"
+          pids: 512
+
+  # Publishes the gateway for Hermes Desktop. Not done by the relay below, so
+  # that port 9120 is open only while the gateway is on.
+  hermes-relay:
+    profiles: [hermes-gateway]
+    <<: &relay
+      image: haproxy:3.4.11-alpine@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25
+      restart: unless-stopped
+      volumes:
+        - ./relay:/usr/local/etc/haproxy:ro
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges]
+    container_name: vllm-hermes-relay
+    networks: [hermes, edge]
+    command: [haproxy, -f, /usr/local/etc/haproxy/common.cfg, -f, /usr/local/etc/haproxy/hermes.cfg]
+    ports:
+      - 0.0.0.0:9120:9120
+
+  # The gateway's only way out: HTTPS to the domains in hermes-proxy/allowlist.
+  # Not on vLLM's network, or vLLM could use it too.
+  hermes-proxy:
+    profiles: [hermes-gateway]
+    image: ubuntu/squid:7.2-26.04@sha256:05c940d848cccc2236dc4ddc936f31e7e24dde66c33142ef49ff594186bfae3e
+    container_name: vllm-hermes-proxy
+    restart: unless-stopped
+    networks: [hermes, edge]
+    # Without the image's entrypoint, which needs a writable file system.
+    entrypoint: [/usr/sbin/squid-gnutls, -f, /etc/squid-hermes/squid.conf, -NYC]
+    volumes:
+      - ./hermes-proxy:/etc/squid-hermes:ro
+    environment:
+      # Changes with the Allowlist, so that Compose recreates the container.
+      CONFIG_REVISION: "${HERMES_PROXY_REVISION:-}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+
+  # Publishes vLLM on this machine only. Without a profile, so that it starts with
+  # every Service.
+  relay:
+    <<: *relay
+    container_name: vllm-relay
+    networks: [internal, edge]
+    command: [haproxy, -f, /usr/local/etc/haproxy/common.cfg, -f, /usr/local/etc/haproxy/vllm.cfg]
+    ports:
+      - 127.0.0.1:8000:8000
+
   prometheus:
     image: prom/prometheus:latest
     container_name: vllm-prometheus
     restart: unless-stopped
-    network_mode: host
+    # Neither this nor Grafana is on a network of the Hermes gateway.
+    networks: [metrics, monitoring]
+    ports:
+      - 127.0.0.1:9090:9090
     # Overriding command replaces the image defaults, so repeat them.
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -210,15 +322,36 @@ services:
     image: grafana/grafana:latest
     container_name: vllm-grafana
     restart: unless-stopped
-    network_mode: host
+    networks: [monitoring]
+    ports:
+      - 127.0.0.1:3000:3000
     depends_on:
       - prometheus
     environment:
-      GF_SERVER_HTTP_PORT: "3000"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
       - grafana-data:/var/lib/grafana
+
+networks:
+  # vLLM and what may send requests to it.
+  internal: &no-way-out
+    internal: true
+    driver_opts:
+      # Without this, containers could still reach the host on the bridge address.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # The Hermes gateway, its relay and its proxy.
+  hermes: *no-way-out
+  # vLLM and Prometheus.
+  metrics: *no-way-out
+  # Prometheus and Grafana.
+  monitoring:
+  # Lets the relays publish their ports and hermes-proxy reach the internet,
+  # which an internal network can't.
+  edge:
 
 # Fixed names: the default <directory>_<volume> prefix would split the history
 # across checkouts and orphan it when the repo directory is renamed.

@@ -1,0 +1,13 @@
+# Internet domains the Hermes gateway may reach over HTTPS, one per line.
+# Everything else is refused. Run `./vllm-serve.sh hermes on` after a change.
+#
+# example.com    only this domain
+# .example.com   this domain and all its subdomains
+#
+# Hermes can be tricked into sending your data to any domain listed here that
+# accepts uploads. That includes github.com and package registries. A domain
+# behind a shared CDN, such as Cloudflare, also opens other sites on that CDN.
+#
+# .pypi.org
+# files.pythonhosted.org
+# api.openai.com
