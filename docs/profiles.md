@@ -54,16 +54,25 @@ The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. T
 
 ## Network
 
-- Every vLLM service runs only on the `internal` network, which has no route to the host, the LAN or the internet (ADR 0007). All of them have the alias `vllm` there.
-- The `relay` service (HAProxy, `relay/haproxy.cfg`) publishes vLLM on `127.0.0.1:8000`. It has no `profiles:`, so it starts with every vLLM profile, and `stop` leaves it running. While no model runs, it accepts connections and closes them again. Run `docker restart vllm-relay` after editing its config.
-- The Hermes gateway is on the `internal` network too. `hermes-relay` publishes it on port 9120, and `hermes-proxy` (Squid, `hermes-proxy/squid.conf`) is its only way to the internet. All three have the `hermes-gateway` profile and only run together.
+| Network | Members | Way out |
+| --- | --- | --- |
+| `internal` | vLLM, `relay`, `hermes-gateway` | none |
+| `metrics` | vLLM, `prometheus` | none |
+| `hermes` | `hermes-gateway`, `hermes-relay`, `hermes-proxy` | none |
+| `monitoring` | `prometheus`, `grafana` | internet |
+| `edge` | `relay`, `hermes-relay`, `hermes-proxy` | internet |
+
+- The networks without a way out have no route to the host, the LAN or the internet (ADR 0007). Every vLLM service has the alias `vllm`.
+- `relay` (HAProxy) publishes vLLM on `127.0.0.1:8000`. It has no `profiles:`, so it starts with every vLLM profile.
+- `hermes-relay` publishes the Hermes gateway on port 9120, and `hermes-proxy` (Squid) is its only way to the internet. Both have the `hermes-gateway` profile, like the gateway.
+- Compose doesn't notice a changed file in `relay/` or `hermes-proxy/squid.conf`. Run `docker restart` on the container after editing one.
 - `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision and from trying to reach Hugging Face. In offline mode vLLM replaces the Model ID with the local snapshot path, so every service also passes `--served-model-name ${MODEL_ID}`. Without it, clients and the `model_name` label in the metrics, which the Grafana dashboards filter on, would get that path.
 
 ## Observability details
 
-The `prometheus` and `grafana` services have no `profiles:`, so they start with every vLLM profile. Both use `network_mode: host`, so they reach vLLM through the relay at `localhost:8000`.
+The `prometheus` and `grafana` services have no `profiles:`, so they start with every vLLM profile. Both are published on `127.0.0.1` only.
 
-- Prometheus scrapes `localhost:8000/metrics`, configured in `monitoring/prometheus.yaml`. The target comes from `monitoring/targets/vllm.json` (`file_sd`, gitignored). `vllm-serve.sh start` rewrites this file for every Run with the labels `model_id`, `variant`, `run_start` and `run`. The `run` label has the form `<yyyymmdd-hhmm> <Model ID>[:<variant>]`, with the start time first so the newest Run sorts first. `stop` removes the file. Prometheus does not scrape a container started with plain `docker compose`, because that bypasses the script.
+- Prometheus scrapes `vllm:8000/metrics`, configured in `monitoring/prometheus.yaml`. The target comes from `monitoring/targets/vllm.json` (`file_sd`, gitignored). `vllm-serve.sh start` rewrites this file for every Run with the labels `model_id`, `variant`, `run_start` and `run`. The `run` label has the form `<yyyymmdd-hhmm> <Model ID>[:<variant>]`, with the start time first so the newest Run sorts first. `stop` removes the file. Prometheus does not scrape a container started with plain `docker compose`, because that bypasses the script.
 - Prometheus keeps history in the named volume `vllm-prometheus-data` (`/prometheus`) for 15 days or 2 GB, whichever comes first (`--storage.tsdb.retention.time=15d`, `--storage.tsdb.retention.size=2GB`). Grafana keeps annotations, snapshots and preferences in `vllm-grafana-data` (`/var/lib/grafana`). Only `./vllm-serve.sh reset-metrics` or `docker compose down -v` deletes them. `reset-metrics` refuses while vLLM runs and asks for confirmation unless you pass `--yes`.
 - Grafana provisions the Prometheus datasource and three dashboards in the `vLLM` folder from `monitoring/grafana/provisioning/` and `monitoring/grafana/dashboards/`:
   - `vllm.json` is the main dashboard from the [prometheus_grafana example](https://github.com/vllm-project/vllm/tree/main/examples/observability/prometheus_grafana).

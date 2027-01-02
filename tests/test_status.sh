@@ -28,9 +28,18 @@ test_vllm_addr_copies_match() {
   done
   grep -qxF "      - 127.0.0.1:${port}:${port}" "${compose}" || bad+=("docker-compose.yml relay port")
   for p in "bind :${port}" "server vllm vllm:${port} "; do
-    grep -qF "  ${p}" "${REPO_DIR}/relay/haproxy.cfg" || bad+=("relay/haproxy.cfg lacks '${p}'")
+    grep -qF "  ${p}" "${REPO_DIR}/relay/vllm.cfg" || bad+=("relay/vllm.cfg lacks '${p}'")
   done
   ((${#bad[@]} == 0)) || fail "disagree with VLLM_ADDR=${addr}: ${bad[*]}"
+}
+
+test_hermes_port_copies_match() {
+  local port p
+  port="$(source_modules "${REPO_DIR}"; echo "${HERMES_PORT}")"
+  compose_block hermes-relay | grep -qxF "      - ${port}:${port}" || fail "docker-compose.yml publishes another port"
+  for p in "bind :${port}" "server hermes hermes-gateway:${port} "; do
+    grep -qF "  ${p}" "${REPO_DIR}/relay/hermes.cfg" || fail "relay/hermes.cfg lacks '${p}'"
+  done
 }
 
 test_query_models_asks_the_models_url() {

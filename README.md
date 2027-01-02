@@ -4,7 +4,7 @@ Runs Qwen3.x and Qwen4 models as an OpenAI-compatible inference server with [vLL
 
 ## Prerequisites
 
-- Docker with the NVIDIA Container Toolkit configured
+- Docker Engine 28 or later with the NVIDIA Container Toolkit configured
 - An NVIDIA GPU. The project is tested on the GB10 DGX Spark platform.
 - A Hugging Face account with access to the model
 - The Hugging Face CLI (`hf`), installed and authenticated (see below)
@@ -31,7 +31,7 @@ Runs Qwen3.x and Qwen4 models as an OpenAI-compatible inference server with [vLL
 
 `docker-compose.yml` holds the service configuration. Each `MODEL_ID` in `models.json` has its own compose service and profile, prefixed `vllm-`. [docs/profiles.md](docs/profiles.md) lists the launch flags and per-model differences. The server listens on port `8000` and serves an OpenAI-compatible API.
 
-Only this machine can reach the API, and the vLLM containers can't reach the host, your network or the internet ([ADR 0007](docs/adr/0007-isolate-gateway-and-vllm.md)). To use it from another machine, open an SSH tunnel there: `ssh -L 8000:localhost:8000 <host>`. pi is not isolated: it runs directly on this machine as your user, with access to your files and keys.
+Only this machine can reach the API, and the vLLM containers can't reach the host, your network or the internet ([ADR 0007](docs/adr/0007-isolate-gateway-and-vllm.md)). To use it from another machine, open an SSH tunnel there: `ssh -L 8000:localhost:8000 <host>`. Because vLLM has no internet access, send images in a request as base64 data instead of a URL. pi is not isolated: it runs directly on this machine as your user, with access to your files and keys.
 
 ```bash
 curl http://localhost:8000/v1/models
@@ -74,7 +74,7 @@ To add a model or variant, add an entry with its `service` and `context` to `mod
 | **Qwen3.8** 27B (unsloth)    | [unsloth/Qwen3.8-27B-NVFP4](https://huggingface.co/unsloth/Qwen3.8-27B-NVFP4)         | DSpark speculative decoding, YaRN context extension    |
 | **Qwen4** 35B-A3B (nvidia)   | [nvidia/Qwen4-35B-A3B-NVFP4](https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4)       | built-in MTP, pinned `eugr/spark-vllm` image |
 
-[docs/profiles.md](docs/profiles.md#qwen4-35b-a3b) covers the Qwen4 service's pinned image, offline setting, memory budget and the limits of its published benchmarks.
+[docs/profiles.md](docs/profiles.md#qwen4-35b-a3b) covers the Qwen4 service's pinned image, memory budget and the limits of its published benchmarks.
 
 ## Hermes gateway
 
@@ -103,10 +103,12 @@ The first `hermes on` prints a user name and password once and stores them in `.
 
 `docker-compose.yml` starts `prometheus` and `grafana` with every vLLM profile. The setup follows vLLM's [Prometheus/Grafana example](https://github.com/vllm-project/vllm/tree/main/examples/observability/prometheus_grafana).
 
-- Prometheus runs at `http://localhost:9090` and scrapes `localhost:8000/metrics`.
-- Grafana runs at `http://localhost:3000` with the default login `admin`/`admin`. It loads its dashboards from `monitoring/`, so you don't need to set anything up.
+- Prometheus runs at `http://localhost:9090` and scrapes vLLM's `/metrics`.
+- Grafana runs at `http://localhost:3000` with the default login `admin`/`admin`. It loads its dashboards from `monitoring/`, so you don't need to set anything up. Change the password under **Profile → Change password**.
 
-The Docker volumes `vllm-prometheus-data` and `vllm-grafana-data` hold the metrics history. Prometheus keeps 15 days, up to 2 GB. The history survives `./vllm-serve.sh stop`, model switches and restarts. `stop` leaves Prometheus and Grafana running, so you can still browse a finished Run. `stop --all` stops them too, along with the relay and the Hermes gateway.
+Both accept connections from this machine only. To view Grafana from another machine, open an SSH tunnel there: `ssh -L 3000:localhost:3000 <host>`.
+
+The Docker volumes `vllm-prometheus-data` and `vllm-grafana-data` hold the metrics history. Prometheus keeps 15 days, up to 2 GB. The history survives `./vllm-serve.sh stop`, model switches and restarts. `stop` leaves Prometheus and Grafana running, so you can still browse a finished Run. `stop --all` stops them too, along with the Hermes gateway.
 
 Every `start` begins a new Run. Its `run` label holds the start time, Model ID and Variant. The dashboards have a Run selector, so you can overlay Runs to compare them. `./vllm-serve.sh reset-metrics` deletes all history.
 

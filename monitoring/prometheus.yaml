@@ -4,7 +4,7 @@ global:
 
 scrape_configs:
   - job_name: vllm
-    # Written by vllm-serve.sh start: localhost:8000 labelled with the Run.
+    # Written by vllm-serve.sh start: vllm:8000 labelled with the Run.
     file_sd_configs:
       - files:
           - /etc/prometheus/targets/*.json

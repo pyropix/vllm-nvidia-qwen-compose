@@ -6,8 +6,11 @@ require_defined load_env compose download_state || return 1
 require_defined registry_load registry_ids registry_draft registry_context registry_lookup_service || return 1
 require_defined term_paint || return 1
 
-# host:port vLLM listens on; all variants share it. The shell scripts take it from here.
+# host:port vLLM is published on; all variants share it. The shell scripts take it from here.
 VLLM_ADDR="localhost:8000"
+# The same for containers on a network with vLLM (see docker-compose.yml).
+# shellcheck disable=SC2034 # used by the metrics and Hermes modules
+VLLM_INTERNAL_ADDR="vllm:${VLLM_ADDR##*:}"
 # Port the Hermes gateway listens on for Hermes Desktop.
 HERMES_PORT=9120
 VLLM_MODELS_URL="http://${VLLM_ADDR}/v1/models"
@@ -224,7 +227,7 @@ cmd_status() {
         status_row "Selected" "no (differs from selection)"
       fi
     done <<<"${running}"
-    # All variants share host port 8000, so one readiness line covers them.
+    # All variants share one address, so one readiness line covers them.
     status_row "Ready" "$(ready_summary)"
     status_row "API" "http://${VLLM_ADDR}/v1"
   fi

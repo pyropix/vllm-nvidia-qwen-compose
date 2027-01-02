@@ -4,10 +4,12 @@
 x-defaults: &defaults
   image: vllm/vllm-openai:latest-aarch64
   restart: unless-stopped
-  # No route to the host, the LAN or the internet (ADR 0007). The relay
-  # reaches whichever Service runs as "vllm".
+  # No route to the host, the LAN or the internet (ADR 0007). Whichever Service
+  # runs is "vllm" to the relay and the Hermes gateway, and to Prometheus.
   networks:
     internal:
+      aliases: [vllm]
+    metrics:
       aliases: [vllm]
   volumes:
     - ~/.cache/huggingface:/root/.cache/huggingface
@@ -210,7 +212,7 @@ services:
     restart: unless-stopped
     # Assume that its agent can be tricked into running any command (ADR 0007):
     # it reaches vLLM, and through hermes-proxy the Allowlist, but nothing else.
-    networks: [internal]
+    networks: [internal, hermes]
     # What the image needs to take over HERMES_UID and drop root.
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
@@ -253,24 +255,25 @@ services:
     <<: &relay
       image: haproxy:3.4.11-alpine@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25
       restart: unless-stopped
-      networks: [internal, edge]
       volumes:
         - ./relay:/usr/local/etc/haproxy:ro
       read_only: true
       cap_drop: [ALL]
       security_opt: [no-new-privileges]
     container_name: vllm-hermes-relay
-    command: [haproxy, -f, /usr/local/etc/haproxy/hermes.cfg]
+    networks: [hermes, edge]
+    command: [haproxy, -f, /usr/local/etc/haproxy/common.cfg, -f, /usr/local/etc/haproxy/hermes.cfg]
     ports:
       - 9120:9120
 
   # The gateway's only way out: HTTPS to the domains in hermes-proxy/allowlist.
+  # Not on vLLM's network, or vLLM could use it too.
   hermes-proxy:
     profiles: [hermes-gateway]
     image: ubuntu/squid:7.2-26.04@sha256:05c940d848cccc2236dc4ddc936f31e7e24dde66c33142ef49ff594186bfae3e
     container_name: vllm-hermes-proxy
     restart: unless-stopped
-    networks: [internal, edge]
+    networks: [hermes, edge]
     # Without the image's entrypoint, which needs a writable file system.
     entrypoint: [/usr/sbin/squid-gnutls, -f, /etc/squid-hermes/squid.conf, -NYC]
     volumes:
@@ -283,10 +286,12 @@ services:
     security_opt: [no-new-privileges]
 
   # Publishes vLLM on this machine only. Without a profile, so that it starts with
-  # every Service; like Prometheus and Grafana it stays up after `stop`.
+  # every Service.
   relay:
     <<: *relay
     container_name: vllm-relay
+    networks: [internal, edge]
+    command: [haproxy, -f, /usr/local/etc/haproxy/common.cfg, -f, /usr/local/etc/haproxy/vllm.cfg]
     ports:
       - 127.0.0.1:8000:8000
 
@@ -294,7 +299,10 @@ services:
     image: prom/prometheus:latest
     container_name: vllm-prometheus
     restart: unless-stopped
-    network_mode: host
+    # Neither this nor Grafana is on a network of the Hermes gateway.
+    networks: [metrics, monitoring]
+    ports:
+      - 127.0.0.1:9090:9090
     # Overriding command replaces the image defaults, so repeat them.
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -311,22 +319,33 @@ services:
     image: grafana/grafana:latest
     container_name: vllm-grafana
     restart: unless-stopped
-    network_mode: host
+    networks: [monitoring]
+    ports:
+      - 127.0.0.1:3000:3000
     depends_on:
       - prometheus
     environment:
-      GF_SERVER_HTTP_PORT: "3000"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
       - grafana-data:/var/lib/grafana
 
 networks:
-  internal:
+  # vLLM and what may send requests to it.
+  internal: &no-way-out
     internal: true
     driver_opts:
       # Without this, containers could still reach the host on the bridge address.
       com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # The Hermes gateway, its relay and its proxy.
+  hermes: *no-way-out
+  # vLLM and Prometheus.
+  metrics: *no-way-out
+  # Prometheus and Grafana.
+  monitoring:
   # Lets the relays publish their ports and hermes-proxy reach the internet,
   # which an internal network can't.
   edge:

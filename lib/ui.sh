@@ -74,9 +74,9 @@ $(term_paint bold "Model")
   status         Show what is running, selected and downloaded
 
 $(term_paint bold "Hermes gateway") (for Hermes Desktop, off by default)
-  hermes on      Turn it on; it uses the running model and keeps its state
+  hermes on      Turn it on, or apply a changed password or Allowlist
   hermes off     Turn it off; its sessions and password are kept
-  hermes logs    Follow its logs
+  hermes logs    Follow its logs, with the internet domains it was refused
 
 $(term_paint bold "Maintenance")
   reset-metrics  Delete all metrics history (refused while vLLM runs)

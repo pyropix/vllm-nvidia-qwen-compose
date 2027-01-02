@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Hermes module: the optional Hermes gateway that runs alongside a Service.
 # Sourced by vllm-serve.sh.
-require_defined SCRIPT_DIR MODELS_FILE VLLM_ADDR HERMES_PORT || return 1
+require_defined SCRIPT_DIR MODELS_FILE VLLM_INTERNAL_ADDR HERMES_PORT || return 1
 require_defined load_env set_env_var compose require_jq registry_lookup_service running_service hermes_state || return 1
 
 HERMES_ENV_FILE="${SCRIPT_DIR}/.env.hermes"
@@ -49,7 +49,7 @@ hermes_write_config() {
   require_jq
   local tmp="${HERMES_CONFIG_FILE}.tmp"
   mkdir -p "$(dirname "${HERMES_CONFIG_FILE}")" || return 1
-  jq --arg id "$1" --arg url "http://vllm:${VLLM_ADDR##*:}/v1" --argjson port "${HERMES_PORT}" '
+  jq --arg id "$1" --arg url "http://${VLLM_INTERNAL_ADDR}/v1" --argjson port "${HERMES_PORT}" '
     .[] | select(.id == $id)
     | .thinkingLevelMap as $map
     | (if $map == null then {} else {reasoning_efforts: (
@@ -71,6 +71,8 @@ hermes_write_config() {
 hermes_check_allowlist() {
   local bad
   [[ -f "${HERMES_ALLOWLIST}" ]] || cp "${HERMES_ALLOWLIST}.example" "${HERMES_ALLOWLIST}" || return 1
+  # The proxy runs as another user.
+  chmod a+r "${HERMES_ALLOWLIST}" || return 1
   bad="$(grep -vE '^[[:space:]]*(#.*)?$|^\.?([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*$' "${HERMES_ALLOWLIST}")" || return 0
   echo "Error: not a domain in ${HERMES_ALLOWLIST}: ${bad//$'\n'/, }" >&2
   echo "Write one domain per line, such as example.com or .example.com, without https:// or a path." >&2

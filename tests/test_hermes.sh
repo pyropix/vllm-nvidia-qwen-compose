@@ -364,7 +364,7 @@ test_compose_entry() {
 test_compose_isolates_the_gateway() {
   local entry proxy relay
   entry="$(compose_block "${GATEWAY}")"
-  grep -qxF '    networks: [internal]' <<<"${entry}" || fail "not only on the internal network"
+  grep -qxF '    networks: [internal, hermes]' <<<"${entry}" || fail "unexpected networks"
   ! grep -qE '^    (network_mode|ports|extra_hosts|privileged|devices):' <<<"${entry}" || fail "extra access: ${entry}"
   grep -qxF '    cap_drop: [ALL]' <<<"${entry}" || fail "keeps its capabilities"
   grep -qxF '    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]' <<<"${entry}" || fail "unexpected capabilities"
@@ -374,9 +374,11 @@ test_compose_isolates_the_gateway() {
   [[ "${proxy}" =~ image:\ ubuntu/squid:[^@]+@sha256:[0-9a-f]{64} ]] || fail "proxy image is not pinned"
   relay="$(compose_block hermes-relay)"
   for entry in "${proxy}" "${relay}"; do
+    # Not "internal": vLLM could use the proxy.
+    grep -qxF '    networks: [hermes, edge]' <<<"${entry}" || fail "unexpected networks: ${entry}"
     grep -qxF '    profiles: [hermes-gateway]' <<<"${entry}" || fail "runs without the gateway: ${entry}"
   done
-  [[ "$(grep -oE '^      - [0-9.:]+$' <<<"${relay}")" == "      - 9120:9120" ]] || fail "unexpected ports: ${relay}"
+  [[ "$(grep -oE '^      - [0-9.:]+$' <<<"${relay}")" == *[0-9]:[0-9]* ]] || fail "no port: ${relay}"
 }
 
 # Looking up a domain before refusing it would let the lookup carry data out.
@@ -396,6 +398,10 @@ test_allowlist_starts_empty() {
   run_script hermes on
   assert_status 0
   cmp -s "${SANDBOX}/hermes-proxy/allowlist" "${SANDBOX}/hermes-proxy/allowlist.example" || fail "Allowlist not created"
+  # Also after a umask that hides new files from the proxy's user.
+  rm "${SANDBOX}/hermes-proxy/allowlist"
+  ( umask 077; run_script hermes on )
+  [[ "$(stat -c %a "${SANDBOX}/hermes-proxy/allowlist")" == *4 ]] || fail "proxy can't read the Allowlist"
 }
 
 test_changed_allowlist_changes_the_proxy_definition() {

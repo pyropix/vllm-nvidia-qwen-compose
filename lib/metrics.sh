@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Metrics module: the scrape target of the current Run and the metrics history.
 # Sourced by vllm-serve.sh.
-require_defined TARGETS_FILE VLLM_ADDR load_env compose require_jq running_vllm_services || return 1
+require_defined TARGETS_FILE VLLM_INTERNAL_ADDR load_env compose require_jq running_vllm_services || return 1
 
 # Metrics module: label vLLM's scrape target with the current Run.
 # A Run is identified by its start time, Model ID and Variant; the label
@@ -15,7 +15,7 @@ write_run_target() {
   mkdir -p "$(dirname "${TARGETS_FILE}")"
   jq -n --arg id "${MODEL_ID}" --arg variant "${MODEL_VARIANT:-}" \
     --arg run_start "${run_start}" --arg run "${run}" \
-    --arg target "${VLLM_ADDR}" \
+    --arg target "${VLLM_INTERNAL_ADDR}" \
     '[{targets: [$target],
            labels: {model_id: $id, variant: $variant, run_start: $run_start, run: $run}}]' >"${tmp}"
   # Rename so Prometheus never reads a half-written file.
@@ -45,7 +45,8 @@ cmd_reset_metrics() {
     fi
   fi
   clear_run_target
-  # Without profiles this is monitoring only; the Hermes gateway stays up.
+  # Without profiles this is monitoring and the idle relay. The Hermes gateway
+  # stays up; Compose leaves the network it still uses.
   compose down --volumes --remove-orphans
   echo "Metrics history deleted. The next start begins with an empty history."
 }

@@ -32,7 +32,7 @@ cmd_start() {
   fi
   # Before stopping another Service, so that a failed pull leaves it running.
   compose --profile "${service}" pull
-  # All variants bind host port 8000, so only one can run at a time.
+  # All variants share the relay and the GPU, so only one can run at a time.
   local other others=()
   while IFS= read -r other; do
     [[ "${other}" == vllm-* && "${other}" != "${service}" ]] && others+=("${other}")
@@ -70,6 +70,7 @@ cmd_stop() {
   if [[ -n "${all}" ]]; then
     compose --profile hermes-gateway ${service:+--profile "${service}"} down --remove-orphans
   else
-    compose --profile "${service}" rm --stop --force "${service}"
+    # With the relay, which would otherwise keep the port in use.
+    compose --profile "${service}" rm --stop --force "${service}" relay
   fi
 }
