@@ -74,6 +74,21 @@ To add a model or variant, add an entry with its `service` and `context` to `mod
 | **Qwen3.8** 27B (unsloth)    | [unsloth/Qwen3.8-27B-NVFP4](https://huggingface.co/unsloth/Qwen3.8-27B-NVFP4)         | DSpark speculative decoding, YaRN context extension    |
 | **Qwen4** 35B-A3B (nvidia)   | [nvidia/Qwen4-35B-A3B-NVFP4](https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4)       | built-in MTP, pinned `eugr/spark-vllm` image |
 
+### Start times
+
+How long it took from `start` until the model answered, with the weights and the image already downloaded. Each value is a single measurement on a DGX Spark (2027-01-02), so treat it as an estimate.
+
+| Service                          | First start | Later starts |
+| -------------------------------- | ----------- | ------------ |
+| Qwen3.6 35B-A3B (nvidia)         | –           | 1.5–2 min    |
+| Qwen3.6 27B (nvidia)             | –           | 1.5 min      |
+| Qwen3.8 27B (nvidia)             | **16 min**  | 1.5 min      |
+| Qwen3.8 27B (nvidia, `:instanttensor`) | **17 min** | 1.5–2 min |
+| Qwen3.8 27B (unsloth)            | –           | 2 min        |
+| Qwen4 35B-A3B (nvidia)           | –           | 1.5 min      |
+
+On a slow first start, vLLM tunes its GPU kernels and saves the result in `~/.cache/flashinfer`. It isn't stuck: `./vllm-serve.sh logs` shows the progress as `Tuning fp4_gemm`. An update of the image may cause this again. "–" means not measured, because saved results from earlier runs may have been in use; the first start can take longer.
+
 [docs/profiles.md](docs/profiles.md#qwen4-35b-a3b) covers the Qwen4 service's pinned image, memory budget and the limits of its published benchmarks.
 
 ## Hermes gateway
