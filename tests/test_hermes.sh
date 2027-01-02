@@ -378,12 +378,19 @@ test_compose_isolates_the_gateway() {
     grep -qxF '    networks: [hermes, edge]' <<<"${entry}" || fail "unexpected networks: ${entry}"
     grep -qxF '    profiles: [hermes-gateway]' <<<"${entry}" || fail "runs without the gateway: ${entry}"
   done
-  [[ "$(grep -oE '^      - [0-9.:]+$' <<<"${relay}")" == *[0-9]:[0-9]* ]] || fail "no port: ${relay}"
+  # The relay's port: test_hermes_port_copies_match.
+  [[ -z "$(compose_ports hermes-proxy)" ]] || fail "proxy is published"
+  grep -qxF '      HTTPS_PROXY: *hermes-proxy' <<<"$(compose_block "${GATEWAY}")" || fail "proxy not set"
 }
 
 # Looking up a domain before refusing it would let the lookup carry data out.
 test_proxy_checks_the_allowlist_before_any_lookup() {
-  local rules
+  local rules range
+  for range in 10.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 fc00::/7 fe80::/10; do
+    grep -q "^acl private dst .*${range}" "${REPO_DIR}/hermes-proxy/squid.conf" || fail "${range} is not private"
+  done
+  grep -qxF 'acl https port 443' "${REPO_DIR}/hermes-proxy/squid.conf" || fail "other ports allowed"
+  grep -qF 'acl allowlist dstdomain -n ' "${REPO_DIR}/hermes-proxy/squid.conf" || fail "looks up addresses"
   rules="$(grep '^http_access' "${REPO_DIR}/hermes-proxy/squid.conf")"
   [[ "${rules}" == "http_access deny !CONNECT
 http_access deny !https

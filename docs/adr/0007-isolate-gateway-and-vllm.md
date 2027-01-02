@@ -27,7 +27,7 @@ The internal networks use Docker's `isolated` gateway mode. An internal network 
 - vLLM can't fetch images that a request names by URL.
 - vLLM, Prometheus and Grafana are no longer reachable from the LAN. Other machines need an SSH tunnel.
 - Web search and other providers work in Hermes only after their domains are added to the Allowlist.
-- The proxy sees domains, not content. An allowed domain that accepts uploads can still be used to send data out.
+- The proxy sees domains, not content. An allowed domain that accepts uploads can still be used to send data out. It also checks only the domain the tunnel is opened to, so an allowed domain on a shared CDN opens other sites on that CDN (#84).
 - The gateway sees all sign-ins as coming from the relay, so they share one login rate limit.
 - Prometheus and Grafana keep internet access. They hold no secrets of this setup.
 - pi runs directly on the host as the user. This decision doesn't protect against it.

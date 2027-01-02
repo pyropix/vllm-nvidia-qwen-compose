@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Serve module: start, stop and logs of the vLLM container.
 # Sourced by vllm-serve.sh.
-require_defined SCRIPT_DIR load_env compose get_service check_registry_env check_downloaded || return 1
+require_defined SCRIPT_DIR load_env compose share_config get_service check_registry_env check_downloaded || return 1
 require_defined write_run_target clear_run_target running_service || return 1
 require_defined hermes_check hermes_follow || return 1
 
@@ -42,6 +42,7 @@ cmd_start() {
     compose --profile '*' rm --stop --force "${others[@]}"
   fi
   write_run_target
+  share_config relay
   compose --profile "${service}" up --detach --remove-orphans
   hermes_follow "${MODEL_ID}"
 }

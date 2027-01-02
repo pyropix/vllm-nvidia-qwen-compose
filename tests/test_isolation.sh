@@ -9,7 +9,8 @@ COMPOSE="${REPO_DIR}/docker-compose.yml"
 test_services_are_only_on_internal_networks() {
   local defaults svc entry services
   defaults="$(compose_block x-defaults)"
-  [[ "${defaults}" == *$'\n  networks:\n    internal:\n      aliases: [vllm]\n    metrics:\n      aliases: [vllm]\n  volumes:'* ]] || fail "defaults lack the network"
+  [[ "${defaults}" == *$'\n  networks:\n    internal:\n      aliases: [vllm]\n    metrics:\n      aliases: [vllm]\n  #'* ]] || fail "defaults lack the network"
+  grep -qxF '  cap_drop: [NET_RAW]' <<<"${defaults}" || fail "may send raw packets"
   [[ "${defaults}" != *network_mode* ]] || fail "defaults use network_mode"
   mapfile -t services < <(grep -oE '^  vllm-[^:]+' "${COMPOSE}")
   (( ${#services[@]} > 0 )) || fail "no services found"
@@ -35,10 +36,10 @@ test_monitoring_is_local_and_away_from_the_gateway() {
   local entry
   entry="$(compose_block prometheus)"
   grep -qxF '    networks: [metrics, monitoring]' <<<"${entry}" || fail "unexpected networks: ${entry}"
-  grep -qxF '      - 127.0.0.1:9090:9090' <<<"${entry}" || fail "not local: ${entry}"
+  [[ "$(compose_ports prometheus)" == 127.0.0.1:9090:9090 ]] || fail "unexpected ports: ${entry}"
   entry="$(compose_block grafana)"
   grep -qxF '    networks: [monitoring]' <<<"${entry}" || fail "unexpected networks: ${entry}"
-  grep -qxF '      - 127.0.0.1:3000:3000' <<<"${entry}" || fail "not local: ${entry}"
+  [[ "$(compose_ports grafana)" == 127.0.0.1:3000:3000 ]] || fail "unexpected ports: ${entry}"
   ! grep -q 'network_mode' "${COMPOSE}" || fail "host networking in use"
 }
 
@@ -59,8 +60,27 @@ test_relay_is_local_and_pinned() {
   [[ "$(compose_block hermes-relay)" =~ image:\ haproxy:[0-9.]+-alpine@sha256:[0-9a-f]{64} ]] || fail "image is not pinned"
   [[ "${relay}" == *"<<: *relay"* ]] || fail "relay doesn't use the pinned image"
   [[ "${relay}" != *profiles:* ]] || fail "relay doesn't start with every Service"
-  # The port itself: test_vllm_addr_copies_match.
-  ! grep -E '^      - [0-9.:]+$' <<<"${relay}" | grep -v ' 127\.0\.0\.1:' || fail "not only local: ${relay}"
+  local port
+  port="$(vllm_addr)"
+  port="${port##*:}"
+  [[ "$(compose_ports relay)" == "127.0.0.1:${port}:${port}" ]] || fail "unexpected ports: $(compose_ports relay)"
+}
+
+# Else a relay that starts before its target exits, or keeps a stale address.
+test_relays_follow_their_target() {
+  local cfg
+  for cfg in vllm hermes; do
+    grep -q '^  server .* resolvers docker .*init-addr none$' "${REPO_DIR}/relay/${cfg}.cfg" || fail "${cfg}.cfg"
+  done
+}
+
+# HAProxy runs as another user, and a strict umask hides the checkout from it.
+test_start_makes_relay_config_readable() {
+  fake_complete_download
+  chmod -R go-rwx "${SANDBOX}/relay"
+  run_script start
+  assert_status 0
+  [[ "$(stat -c %a "${SANDBOX}/relay")" == *5 && "$(stat -c %a "${SANDBOX}/relay/vllm.cfg")" == *4 ]] || fail "not readable"
 }
 
 test_relay_is_not_a_service() {

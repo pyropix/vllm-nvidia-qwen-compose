@@ -11,6 +11,9 @@ x-defaults: &defaults
       aliases: [vllm]
     metrics:
       aliases: [vllm]
+  # Raw packets could reach the host's link-local IPv6 address.
+  cap_drop: [NET_RAW]
+  security_opt: [no-new-privileges]
   volumes:
     - ~/.cache/huggingface:/root/.cache/huggingface
     - ~/.cache/vllm:/root/.cache/vllm
@@ -264,7 +267,7 @@ services:
     networks: [hermes, edge]
     command: [haproxy, -f, /usr/local/etc/haproxy/common.cfg, -f, /usr/local/etc/haproxy/hermes.cfg]
     ports:
-      - 9120:9120
+      - 0.0.0.0:9120:9120
 
   # The gateway's only way out: HTTPS to the domains in hermes-proxy/allowlist.
   # Not on vLLM's network, or vLLM could use it too.

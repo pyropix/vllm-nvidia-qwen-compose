@@ -36,7 +36,7 @@ test_vllm_addr_copies_match() {
 test_hermes_port_copies_match() {
   local port p
   port="$(source_modules "${REPO_DIR}"; echo "${HERMES_PORT}")"
-  compose_block hermes-relay | grep -qxF "      - ${port}:${port}" || fail "docker-compose.yml publishes another port"
+  [[ "$(compose_ports hermes-relay)" == "0.0.0.0:${port}:${port}" ]] || fail "docker-compose.yml publishes another port"
   for p in "bind :${port}" "server hermes hermes-gateway:${port} "; do
     grep -qF "  ${p}" "${REPO_DIR}/relay/hermes.cfg" || fail "relay/hermes.cfg lacks '${p}'"
   done

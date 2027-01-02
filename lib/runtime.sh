@@ -22,6 +22,15 @@ set_env_var() {
   fi
 }
 
+# share_config DIR...: let the containers read these mounted directories of the
+# checkout. They run as other users, and a strict umask would shut them out.
+share_config() {
+  local dir
+  for dir in "$@"; do
+    chmod -R a+rX "${SCRIPT_DIR:?}/${dir}" || return 1
+  done
+}
+
 # Run docker compose against this checkout and its .env.vllm. Callers pass
 # the rest (--profile, subcommand, ...).
 compose() {

@@ -2,7 +2,7 @@
 # Hermes module: the optional Hermes gateway that runs alongside a Service.
 # Sourced by vllm-serve.sh.
 require_defined SCRIPT_DIR MODELS_FILE VLLM_INTERNAL_ADDR HERMES_PORT || return 1
-require_defined load_env set_env_var compose require_jq registry_lookup_service running_service hermes_state || return 1
+require_defined load_env set_env_var compose share_config require_jq registry_lookup_service running_service hermes_state || return 1
 
 HERMES_ENV_FILE="${SCRIPT_DIR}/.env.hermes"
 # Mounted as a directory: a mounted file would keep showing the old content
@@ -71,8 +71,6 @@ hermes_write_config() {
 hermes_check_allowlist() {
   local bad
   [[ -f "${HERMES_ALLOWLIST}" ]] || cp "${HERMES_ALLOWLIST}.example" "${HERMES_ALLOWLIST}" || return 1
-  # The proxy runs as another user.
-  chmod a+r "${HERMES_ALLOWLIST}" || return 1
   bad="$(grep -vE '^[[:space:]]*(#.*)?$|^\.?([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*$' "${HERMES_ALLOWLIST}")" || return 0
   echo "Error: not a domain in ${HERMES_ALLOWLIST}: ${bad//$'\n'/, }" >&2
   echo "Write one domain per line, such as example.com or .example.com, without https:// or a path." >&2
@@ -85,6 +83,7 @@ hermes_check_allowlist() {
 hermes_up() {
   local revision proxy_revision
   hermes_check_allowlist || return 1
+  share_config relay hermes-proxy || return 1
   hermes_write_config "$1" || return 1
   # Created here, or Docker would create it owned by root. Hermes keeps API keys
   # in it.
