@@ -24,4 +24,4 @@ If `~/.pi` already exists, merge the files by hand instead so you don't overwrit
 
 A model's `thinkingLevelMap` is a copy of the one in the repo's `models.json`. It keeps pi from sending a `reasoning_effort` that the server rejects. If you installed this example before the map was added and use pi without the extension, copy it into your `~/.pi/agent/models.json`.
 
-Adjust `baseUrl` and the model list to match your setup. For example, use `http://host.docker.internal:8000/v1` when Pi runs inside a container.
+Adjust `baseUrl` and the model list to match your setup. The server accepts connections from this machine only. When Pi runs inside a container, connect that container to the Compose network `internal` and use `http://vllm:8000/v1`.

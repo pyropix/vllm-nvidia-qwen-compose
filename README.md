@@ -29,7 +29,9 @@ Runs Qwen3.x and Qwen4 models as an OpenAI-compatible inference server with [vLL
 
 ## Configuration
 
-`docker-compose.yml` holds the service configuration. Each `MODEL_ID` in `models.json` has its own compose service and profile, prefixed `vllm-`. [docs/profiles.md](docs/profiles.md) lists the launch flags and per-model differences. The container listens on port `8000` and serves an OpenAI-compatible API.
+`docker-compose.yml` holds the service configuration. Each `MODEL_ID` in `models.json` has its own compose service and profile, prefixed `vllm-`. [docs/profiles.md](docs/profiles.md) lists the launch flags and per-model differences. The server listens on port `8000` and serves an OpenAI-compatible API.
+
+Only this machine can reach the API, and the vLLM containers can't reach the host, your network or the internet ([ADR 0007](docs/adr/0007-isolate-gateway-and-vllm.md)). To use it from another machine, open an SSH tunnel there: `ssh -L 8000:localhost:8000 <host>`. pi is not isolated: it runs directly on this machine as your user, with access to your files and keys.
 
 ```bash
 curl http://localhost:8000/v1/models
@@ -103,7 +105,7 @@ The first `hermes on` prints a user name and password once and stores them in `.
 - Prometheus runs at `http://localhost:9090` and scrapes `localhost:8000/metrics`.
 - Grafana runs at `http://localhost:3000` with the default login `admin`/`admin`. It loads its dashboards from `monitoring/`, so you don't need to set anything up.
 
-The Docker volumes `vllm-prometheus-data` and `vllm-grafana-data` hold the metrics history. Prometheus keeps 15 days, up to 2 GB. The history survives `./vllm-serve.sh stop`, model switches and restarts. `stop` leaves Prometheus and Grafana running, so you can still browse a finished Run. `stop --all` stops them too, along with the Hermes gateway.
+The Docker volumes `vllm-prometheus-data` and `vllm-grafana-data` hold the metrics history. Prometheus keeps 15 days, up to 2 GB. The history survives `./vllm-serve.sh stop`, model switches and restarts. `stop` leaves Prometheus and Grafana running, so you can still browse a finished Run. `stop --all` stops them too, along with the relay and the Hermes gateway.
 
 Every `start` begins a new Run. Its `run` label holds the start time, Model ID and Variant. The dashboards have a Run selector, so you can overlay Runs to compare them. `./vllm-serve.sh reset-metrics` deletes all history.
 

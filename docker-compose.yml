@@ -4,7 +4,11 @@
 x-defaults: &defaults
   image: vllm/vllm-openai:latest-aarch64
   restart: unless-stopped
-  network_mode: host
+  # No route to the host, the LAN or the internet (ADR 0007). The relay
+  # reaches whichever Service runs as "vllm".
+  networks:
+    internal:
+      aliases: [vllm]
   volumes:
     - ~/.cache/huggingface:/root/.cache/huggingface
     - ~/.cache/vllm:/root/.cache/vllm
@@ -19,6 +23,9 @@ x-defaults: &defaults
     CUTE_DSL_ARCH: sm_121a
     FLASHINFER_DISABLE_VERSION_CHECK: "1"
     VLLM_MARLIN_USE_ATOMIC_ADD: "1"
+    # There is no internet access. Offline, vLLM would report the snapshot path
+    # as the model, so every Service also passes --served-model-name.
+    HF_HUB_OFFLINE: "1"
   deploy:
     resources:
       reservations:
@@ -34,6 +41,7 @@ services:
     <<: *defaults
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -62,6 +70,7 @@ services:
     <<: *defaults
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -92,6 +101,7 @@ services:
     <<: *defaults
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -117,6 +127,7 @@ services:
     image: eugr/spark-vllm:latest
     command: >
       vllm serve ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -144,6 +155,7 @@ services:
       VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
     command: >
       ${MODEL_ID}
+      --served-model-name ${MODEL_ID}
       --host 0.0.0.0
       --port 8000
       --tensor-parallel-size "1"
@@ -168,7 +180,6 @@ services:
     environment:
       <<: *default-env
       VLLM_USE_RUST_FRONTEND: "0"
-      HF_HUB_OFFLINE: "1"
     command: >
       vllm serve ${MODEL_ID}
       --served-model-name ${MODEL_ID}
@@ -221,6 +232,21 @@ services:
           memory: 8G
           cpus: "4.0"
 
+  # Publishes vLLM on this machine only. Without a profile, so that it starts with
+  # every Service; like Prometheus and Grafana it stays up after `stop`.
+  relay:
+    image: haproxy:3.4.11-alpine@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25
+    container_name: vllm-relay
+    restart: unless-stopped
+    networks: [internal, edge]
+    ports:
+      - 127.0.0.1:8000:8000
+    volumes:
+      - ./relay:/usr/local/etc/haproxy:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+
   prometheus:
     image: prom/prometheus:latest
     container_name: vllm-prometheus
@@ -251,6 +277,15 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
       - grafana-data:/var/lib/grafana
+
+networks:
+  internal:
+    internal: true
+    driver_opts:
+      # Without this, containers could still reach the host on the bridge address.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # Lets the relay publish its port, which an internal network can't.
+  edge:
 
 # Fixed names: the default <directory>_<volume> prefix would split the history
 # across checkouts and orphan it when the repo directory is renamed.

@@ -26,6 +26,10 @@ test_vllm_addr_copies_match() {
   for p in ${ports}; do
     [[ "${p}" == "${port}" ]] || bad+=("docker-compose.yml --port ${p}")
   done
+  grep -qxF "      - 127.0.0.1:${port}:${port}" "${compose}" || bad+=("docker-compose.yml relay port")
+  for p in "bind :${port}" "server vllm vllm:${port} "; do
+    grep -qF "  ${p}" "${REPO_DIR}/relay/haproxy.cfg" || bad+=("relay/haproxy.cfg lacks '${p}'")
+  done
   ((${#bad[@]} == 0)) || fail "disagree with VLLM_ADDR=${addr}: ${bad[*]}"
 }
 

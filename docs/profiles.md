@@ -38,13 +38,13 @@ The Qwen3.6 services also pass the mounted custom chat template with `--chat-tem
 
 ### Qwen4-35B-A3B
 
-The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. The flags are based on a standalone launch script that served another checkpoint. Unlike that script, the service uses `0.55` instead of `0.8` for GPU memory utilization, the registry context window instead of `--max-model-len auto`, a nightly image tag that can be pulled, and offline mode.
+The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. The flags are based on a standalone launch script that served another checkpoint. Unlike that script, the service uses `0.55` instead of `0.8` for GPU memory utilization, the registry context window instead of `--max-model-len auto`, and a nightly image tag that can be pulled.
 
 - **Image:** pinned to `eugr/spark-vllm:nightly-20270101`, so that Runs don't differ because the image changed. It has no `vllm serve` entrypoint, so the command starts with `vllm serve`.
 - **Flags:** `--load-format instanttensor --kv-cache-dtype fp8 --max-num-seqs 4 --max-num-batched-tokens 4096`, `--tokenizer-mode`, `--reasoning-parser` and `--tool-call-parser` all `qwen4`, and `--compilation-config` with `cudagraph_mode` `FULL_AND_PIECEWISE`. Speculation uses the model's built-in MTP layer with 3 tokens, so there is no Draft model. Unlike the other services, it does not pass `--enable-chunked-prefill` or `--enable-prefix-caching`, and its MTP config sets no `moe_backend`.
 - **Defaults:** no sampling override, chat-template arguments or custom chat template, so the model's own defaults apply.
 - **Thinking levels:** the Service accepts only `low`, `high` and `xhigh` as `reasoning_effort`, plus `none` to turn thinking off (its error message calls this `off`, which the API rejects). pi's default level `medium` therefore fails with a 400, so the registry's `thinkingLevelMap` sends `none` for `off` and hides `minimal` and `medium`. pi raises a hidden level to the next one, so `minimal` runs as `low` and `medium` runs as `high`.
-- **Offline:** `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision. `VLLM_USE_RUST_FRONTEND=0` is carried over from the launch script. In offline mode vLLM replaces the Model ID with the local snapshot path, so the service also passes `--served-model-name ${MODEL_ID}`. Without it, the `model_name` label in the metrics, which the Grafana dashboards filter on, would be that path.
+- **Frontend:** `VLLM_USE_RUST_FRONTEND=0` is carried over from the launch script.
 - **Memory budget:** `--gpu-memory-utilization 0.55` is about 67 GiB of 121 GiB. The n-gram table (about 19 GiB, estimated from file sizes) is offloaded to CPU memory. On a DGX Spark, `free -g` showed 45 of 121 GiB available with the service ready and idle after a few short requests (8 GiB used before the start), which should leave room to run the Hermes agent in parallel. This was not measured under load. Run only the agent and point it at this service, not a second vLLM.
 - **Benchmarks:** NVIDIA's model card reports scores at or near the BF16 base model. They were measured on four GB300 GPUs with a BF16 KV cache and no MTP, so they don't describe this setup.
 
@@ -52,9 +52,15 @@ The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. T
 
 `fix-qwen3.6-chat-template/chat_template.jinja` is a custom chat template. Compose mounts it read-only into every vLLM container at `/root/chat_template.jinja`, and the Qwen3.6 services pass it with `--chat-template`. It fixes a bug in the stock Qwen3.6 template in reasoning mode.
 
+## Network
+
+- Every vLLM service runs only on the `internal` network, which has no route to the host, the LAN or the internet (ADR 0007). All of them have the alias `vllm` there.
+- The `relay` service (HAProxy, `relay/haproxy.cfg`) publishes vLLM on `127.0.0.1:8000`. It has no `profiles:`, so it starts with every vLLM profile, and `stop` leaves it running. While no model runs, it accepts connections and closes them again. Run `docker restart vllm-relay` after editing its config.
+- `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision and from trying to reach Hugging Face. In offline mode vLLM replaces the Model ID with the local snapshot path, so every service also passes `--served-model-name ${MODEL_ID}`. Without it, clients and the `model_name` label in the metrics, which the Grafana dashboards filter on, would get that path.
+
 ## Observability details
 
-The `prometheus` and `grafana` services have no `profiles:`, so they start with every vLLM profile. Both use `network_mode: host` like the vLLM services, so they need no port mapping or `host.docker.internal`.
+The `prometheus` and `grafana` services have no `profiles:`, so they start with every vLLM profile. Both use `network_mode: host`, so they reach vLLM through the relay at `localhost:8000`.
 
 - Prometheus scrapes `localhost:8000/metrics`, configured in `monitoring/prometheus.yaml`. The target comes from `monitoring/targets/vllm.json` (`file_sd`, gitignored). `vllm-serve.sh start` rewrites this file for every Run with the labels `model_id`, `variant`, `run_start` and `run`. The `run` label has the form `<yyyymmdd-hhmm> <Model ID>[:<variant>]`, with the start time first so the newest Run sorts first. `stop` removes the file. Prometheus does not scrape a container started with plain `docker compose`, because that bypasses the script.
 - Prometheus keeps history in the named volume `vllm-prometheus-data` (`/prometheus`) for 15 days or 2 GB, whichever comes first (`--storage.tsdb.retention.time=15d`, `--storage.tsdb.retention.size=2GB`). Grafana keeps annotations, snapshots and preferences in `vllm-grafana-data` (`/var/lib/grafana`). Only `./vllm-serve.sh reset-metrics` or `docker compose down -v` deletes them. `reset-metrics` refuses while vLLM runs and asks for confirmation unless you pass `--yes`.
