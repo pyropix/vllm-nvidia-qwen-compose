@@ -81,7 +81,7 @@ To add a model or variant, add an entry with its `service` and `context` to `mod
 Optionally, a [Hermes Agent](https://github.com/NousResearch/hermes-agent) gateway runs alongside the model, so that Hermes Desktop on another machine can use it. It is off by default.
 
 > [!WARNING]
-> Use it only on a network you trust, and never forward its port to the internet. The connection is unencrypted HTTP. Anyone who signs in can run agent commands and read the API keys stored in Hermes. The commands run inside the gateway's container, but they can reach services on this machine's `localhost` and your network.
+> Use it only on a network you trust, and never forward its port to the internet. The connection is unencrypted HTTP. Anyone who signs in can run agent commands and read the API keys stored in Hermes. The commands run inside the gateway's container and can reach only the model and the domains you allow.
 
 ```bash
 ./vllm-serve.sh hermes on    # starts right away if a model is running
@@ -90,13 +90,14 @@ Optionally, a [Hermes Agent](https://github.com/NousResearch/hermes-agent) gatew
 
 The first `hermes on` prints a user name and password once and stores them in `.env.hermes`. In Hermes Desktop, open **Settings → Machines → Add connection → Remote machine**, enter the URL from `status` (`http://<host>:9120`), choose **Sign in** and use them.
 
-- **Model:** the served model is always the default, with reasoning effort `high`. You can add other providers in Hermes, but not save a different default model. Switching models restarts the gateway, which interrupts a task in progress.
+- **Model:** the served model is always the default, with reasoning effort `high`. You can add other providers in Hermes once their domains are allowed, but not save a different default model. Switching models restarts the gateway, which interrupts a task in progress.
 - **Start and stop:** `start` also starts the gateway. `stop` keeps it running, so you can still read your sessions. `stop --all` and `hermes off` remove the container. `hermes logs` follows its logs.
+- **Internet access:** none at first, so web search, package installs and other model providers fail. To allow a domain, add it to `hermes-proxy/allowlist` and run `hermes on` again. Only HTTPS works. `hermes logs` shows refused domains as `TCP_DENIED`. Add as few as possible: a web page or file can trick the agent into sending your data to any allowed domain that accepts uploads, such as `github.com`.
 - **Data:** sessions, settings and API keys are in `~/.hermes-vllm`, separate from a Hermes install in `~/.hermes`. Nothing here deletes them.
 - **Change the password:** edit `.env.hermes` (put a value with special characters in single quotes), then run `hermes on` again. This signs everyone out.
 - **Upgrade:** the image version is pinned in `docker-compose.yml`. Stop the gateway with `hermes off` and back up `~/.hermes-vllm` before changing it, because a new version may convert the data. Then run `hermes on`.
 
-[ADR 0006](docs/adr/0006-hermes-managed-config-generated.md) explains how the gateway gets its model settings.
+[ADR 0006](docs/adr/0006-hermes-managed-config-generated.md) explains how the gateway gets its model settings, and [ADR 0007](docs/adr/0007-isolate-gateway-and-vllm.md) how it is isolated.
 
 ## Observability
 

@@ -2,10 +2,10 @@
 
 The Hermes gateway runs commands chosen by a model, and a web page or file can inject instructions into that model. We therefore treat every command the agent runs as potentially hostile. Hermes describes its own command approvals and secret filtering as not being containment, so the network has to provide it. The people who sign in and the pinned images are trusted.
 
-The gateway and every Service run only on internal Docker networks with no route to the host, the LAN or the internet. Two small containers connect them to the outside:
+The gateway and every Service run only on internal Docker networks with no route to the host, the LAN or the internet. Small containers connect them to the outside:
 
-- A **relay** (HAProxy, plain TCP) publishes vLLM on `127.0.0.1:8000` and the gateway on port 9120. Clients on the host, such as pi, keep using `localhost:8000`.
-- A **proxy** (Squid) is the gateway's only way out. It allows HTTPS to the domains on the Allowlist, which starts empty, and refuses private addresses.
+- A **relay** (HAProxy, plain TCP) publishes vLLM on `127.0.0.1:8000`. Clients on the host, such as pi, keep using `localhost:8000`. A second one publishes the gateway on port 9120, so that this port is open only while the gateway is on.
+- A **proxy** (Squid) is the gateway's only way out. It allows HTTPS to the domains on the Allowlist, which starts empty, and refuses private addresses. It looks up a domain only after finding it on the Allowlist, because the lookup itself could carry data out.
 
 Prometheus and Grafana are not on the gateway's network, so the agent can't reach them. Prometheus reads vLLM's metrics over a second internal network. Both are published on `127.0.0.1` only, from an ordinary bridge network of their own.
 

@@ -274,7 +274,7 @@ test_menu_gateway_actions_return_to_menu() {
   run_script --stdin $'g\nh\no\n?\nq\n'
   assert_status 0
   assert_log_contains "pull hermes-gateway"
-  assert_log_contains "logs hermes-gateway --follow"
+  assert_log_contains "logs hermes-gateway hermes-proxy --follow"
   assert_log_contains "rm --stop --force hermes-gateway"
   assert_out_contains "Unknown choice: ?"
 }

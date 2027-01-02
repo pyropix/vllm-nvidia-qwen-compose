@@ -56,6 +56,7 @@ The `vllm-nv-qwen4-35B-A3B-NVFP4` service serves `nvidia/Qwen4-35B-A3B-NVFP4`. T
 
 - Every vLLM service runs only on the `internal` network, which has no route to the host, the LAN or the internet (ADR 0007). All of them have the alias `vllm` there.
 - The `relay` service (HAProxy, `relay/haproxy.cfg`) publishes vLLM on `127.0.0.1:8000`. It has no `profiles:`, so it starts with every vLLM profile, and `stop` leaves it running. While no model runs, it accepts connections and closes them again. Run `docker restart vllm-relay` after editing its config.
+- The Hermes gateway is on the `internal` network too. `hermes-relay` publishes it on port 9120, and `hermes-proxy` (Squid, `hermes-proxy/squid.conf`) is its only way to the internet. All three have the `hermes-gateway` profile and only run together.
 - `HF_HUB_OFFLINE=1` keeps vLLM on the downloaded revision and from trying to reach Hugging Face. In offline mode vLLM replaces the Model ID with the local snapshot path, so every service also passes `--served-model-name ${MODEL_ID}`. Without it, clients and the `model_name` label in the metrics, which the Grafana dashboards filter on, would get that path.
 
 ## Observability details

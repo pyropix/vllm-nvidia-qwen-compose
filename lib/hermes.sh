@@ -8,6 +8,10 @@ HERMES_ENV_FILE="${SCRIPT_DIR}/.env.hermes"
 # Mounted as a directory: a mounted file would keep showing the old content
 # after the rename in hermes_write_config.
 HERMES_CONFIG_FILE="${SCRIPT_DIR}/hermes/managed/config.yaml"
+# The domains the gateway may reach.
+HERMES_ALLOWLIST="${SCRIPT_DIR}/hermes-proxy/allowlist"
+# The gateway, its way in and its way out. They only run together.
+HERMES_CONTAINERS=(hermes-gateway hermes-relay hermes-proxy)
 
 # hermes_sign_in_has USERNAME|PASSWORD: the value is set, and not just to quotes.
 hermes_sign_in_has() {
@@ -38,13 +42,14 @@ hermes_ensure_sign_in() {
 
 # hermes_write_config MODEL_ID: generate the managed config, whose keys win
 # over Hermes' own config.yaml (ADR 0006). JSON is valid YAML.
+# The URL is vLLM's name on the internal network; localhost would be the gateway.
 # Hermes' default effort is medium, which not every Service accepts. So declare
 # the levels the thinkingLevelMap allows, and ask for high for this Model ID only.
 hermes_write_config() {
   require_jq
   local tmp="${HERMES_CONFIG_FILE}.tmp"
   mkdir -p "$(dirname "${HERMES_CONFIG_FILE}")" || return 1
-  jq --arg id "$1" --arg url "http://${VLLM_ADDR}/v1" --argjson port "${HERMES_PORT}" '
+  jq --arg id "$1" --arg url "http://vllm:${VLLM_ADDR##*:}/v1" --argjson port "${HERMES_PORT}" '
     .[] | select(.id == $id)
     | .thinkingLevelMap as $map
     | (if $map == null then {} else {reasoning_efforts: (
@@ -61,20 +66,34 @@ hermes_write_config() {
   mv "${tmp}" "${HERMES_CONFIG_FILE}"
 }
 
+# Create the Allowlist if it is missing, and refuse an entry Squid would never
+# match, such as a URL. Addresses are not supported.
+hermes_check_allowlist() {
+  local bad
+  [[ -f "${HERMES_ALLOWLIST}" ]] || cp "${HERMES_ALLOWLIST}.example" "${HERMES_ALLOWLIST}" || return 1
+  bad="$(grep -vE '^[[:space:]]*(#.*)?$|^\.?([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*$' "${HERMES_ALLOWLIST}")" || return 0
+  echo "Error: not a domain in ${HERMES_ALLOWLIST}: ${bad//$'\n'/, }" >&2
+  echo "Write one domain per line, such as example.com or .example.com, without https:// or a path." >&2
+  return 1
+}
+
 # hermes_up MODEL_ID: start the gateway with MODEL_ID as its default model, or
 # recreate it when that changed. Returns on the first failure by itself, as
 # callers may run it where bash ignores errexit.
 hermes_up() {
-  local revision
+  local revision proxy_revision
+  hermes_check_allowlist || return 1
   hermes_write_config "$1" || return 1
   # Created here, or Docker would create it owned by root. Hermes keeps API keys
   # in it.
   [[ -d "${HOME}/.hermes-vllm" ]] || mkdir -m 700 "${HOME}/.hermes-vllm" || return 1
-  # Compose doesn't notice a changed file, but it does notice this variable.
+  # Compose doesn't notice a changed file, but it does notice these variables.
   revision="$(sha256sum <"${HERMES_CONFIG_FILE}")" || return 1
-  compose --profile hermes-gateway pull hermes-gateway || return 1
-  HERMES_CONFIG_REVISION="${revision%% *}" HERMES_UID="$(id -u)" HERMES_GID="$(id -g)" \
-    compose --profile hermes-gateway up --detach --no-deps hermes-gateway
+  proxy_revision="$(sha256sum <"${HERMES_ALLOWLIST}")" || return 1
+  compose --profile hermes-gateway pull "${HERMES_CONTAINERS[@]}" || return 1
+  HERMES_CONFIG_REVISION="${revision%% *}" HERMES_PROXY_REVISION="${proxy_revision%% *}" \
+    HERMES_UID="$(id -u)" HERMES_GID="$(id -g)" \
+    compose --profile hermes-gateway up --detach --no-deps "${HERMES_CONTAINERS[@]}"
 }
 
 # Refuse a start that would bring up the gateway without a sign-in.
@@ -122,7 +141,7 @@ hermes_on() {
 
 hermes_off() {
   # First, so that a container that could not be removed is still shown as on.
-  compose --profile hermes-gateway rm --stop --force hermes-gateway
+  compose --profile hermes-gateway rm --stop --force "${HERMES_CONTAINERS[@]}"
   set_env_var HERMES_GATEWAY ""
   echo "The Hermes gateway is off. Its sessions and password are kept."
 }
@@ -132,7 +151,8 @@ cmd_hermes() {
   case "${1:-}" in
     on)   hermes_on ;;
     off)  hermes_off ;;
-    logs) compose logs hermes-gateway --follow ;;
+    # With the proxy, whose log names the domains it refused.
+    logs) compose logs hermes-gateway hermes-proxy --follow ;;
     *)    echo "Usage: $(basename "$0") hermes on|off|logs" >&2; return 1 ;;
   esac
 }

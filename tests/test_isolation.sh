@@ -6,15 +6,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 COMPOSE="${REPO_DIR}/docker-compose.yml"
 
-# compose_block NAME: print a top-level x-/service/network entry with its body.
-compose_block() {
-  awk -v name="$1" '
-    match($0, /^ */) { indent = RLENGTH }
-    found && NF && indent <= depth { exit }
-    !found && $0 ~ "^ *" name ":" { found = 1; depth = indent }
-    found' "${COMPOSE}"
-}
-
 test_services_are_only_on_the_internal_network() {
   local defaults svc entry services
   defaults="$(compose_block x-defaults)"
@@ -50,7 +41,8 @@ test_services_run_offline_under_their_model_id() {
 test_relay_is_local_and_pinned() {
   local relay ports
   relay="$(compose_block relay)"
-  [[ "${relay}" =~ image:\ haproxy:[0-9.]+-alpine@sha256:[0-9a-f]{64} ]] || fail "image is not pinned"
+  [[ "$(compose_block hermes-relay)" =~ image:\ haproxy:[0-9.]+-alpine@sha256:[0-9a-f]{64} ]] || fail "image is not pinned"
+  [[ "${relay}" == *"<<: *relay"* ]] || fail "relay doesn't use the pinned image"
   [[ "${relay}" != *profiles:* ]] || fail "relay doesn't start with every Service"
   ports="$(grep -oE '^      - [0-9.:]+$' <<<"${relay}")"
   [[ "${ports}" == "      - 127.0.0.1:8000:8000" ]] || fail "unexpected ports: ${ports}"

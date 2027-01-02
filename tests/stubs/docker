@@ -5,6 +5,7 @@
   echo "docker $*"
   echo "docker-env MAX_MODEL_LEN=${MAX_MODEL_LEN-}"
   echo "docker-env HERMES_CONFIG_REVISION=${HERMES_CONFIG_REVISION-}"
+  echo "docker-env HERMES_PROXY_REVISION=${HERMES_PROXY_REVISION-}"
 } >>"${STUB_LOG}"
 for arg in "$@"; do
   if [[ "${arg}" == ps ]]; then cat "${STUB_DOCKER_PS}"; fi

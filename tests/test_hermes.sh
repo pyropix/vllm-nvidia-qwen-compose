@@ -28,7 +28,9 @@ test_on_starts_gateway_for_running_service() {
   grep -qx 'HERMES_GATEWAY=1' "${SANDBOX}/.env.vllm" || fail "setting not saved"
   assert_managed .model.default "unsloth/Qwen-B"
   assert_managed .model.context_length 1002
-  assert_managed .model.base_url "http://$(vllm_addr)/v1"
+  local addr
+  addr="$(vllm_addr)"
+  assert_managed .model.base_url "http://vllm:${addr##*:}/v1"
   assert_managed '.providers.vllm.models["unsloth/Qwen-B"].context_length' 1002
   assert_managed '.webapp | "\(.enabled) \(.host) \(.port)"' "true 0.0.0.0 9120"
   [[ -d "${HOME}/.hermes-vllm" ]] || fail "state directory not created"
@@ -265,7 +267,7 @@ test_hermes_logs_follows_gateway() {
   echo "gateway says hi" >"${STUB_DOCKER_LOGS}"
   run_script hermes logs
   assert_status 0
-  assert_log_contains "logs ${GATEWAY} --follow"
+  assert_log_contains "logs ${GATEWAY} hermes-proxy --follow"
   assert_out_contains "gateway says hi"
 }
 
@@ -356,6 +358,78 @@ test_compose_entry() {
   [[ "${entry}" == *"API_SERVER_HOST: 127.0.0.1"* ]] || fail "separate API may be on the network"
   [[ "$(grep -cE '^      - [~.]/' <<<"${entry}")" == 2 ]] || fail "unexpected mounts: ${entry}"
   [[ "${entry}" != *docker.sock* ]] || fail "Docker socket mounted"
+}
+
+# ADR 0007: the agent's commands may be an attacker's.
+test_compose_isolates_the_gateway() {
+  local entry proxy relay
+  entry="$(compose_block "${GATEWAY}")"
+  grep -qxF '    networks: [internal]' <<<"${entry}" || fail "not only on the internal network"
+  ! grep -qE '^    (network_mode|ports|extra_hosts|privileged|devices):' <<<"${entry}" || fail "extra access: ${entry}"
+  grep -qxF '    cap_drop: [ALL]' <<<"${entry}" || fail "keeps its capabilities"
+  grep -qxF '    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]' <<<"${entry}" || fail "unexpected capabilities"
+  grep -qxF '    security_opt: [no-new-privileges]' <<<"${entry}" || fail "may gain privileges"
+  grep -qxF '          pids: 512' <<<"${entry}" || fail "no process limit"
+  proxy="$(compose_block hermes-proxy)"
+  [[ "${proxy}" =~ image:\ ubuntu/squid:[^@]+@sha256:[0-9a-f]{64} ]] || fail "proxy image is not pinned"
+  relay="$(compose_block hermes-relay)"
+  for entry in "${proxy}" "${relay}"; do
+    grep -qxF '    profiles: [hermes-gateway]' <<<"${entry}" || fail "runs without the gateway: ${entry}"
+  done
+  [[ "$(grep -oE '^      - [0-9.:]+$' <<<"${relay}")" == "      - 9120:9120" ]] || fail "unexpected ports: ${relay}"
+}
+
+# Looking up a domain before refusing it would let the lookup carry data out.
+test_proxy_checks_the_allowlist_before_any_lookup() {
+  local rules
+  rules="$(grep '^http_access' "${REPO_DIR}/hermes-proxy/squid.conf")"
+  [[ "${rules}" == "http_access deny !CONNECT
+http_access deny !https
+http_access deny !allowlist
+http_access deny private
+http_access allow all" ]] || fail "unexpected rules: ${rules}"
+}
+
+test_allowlist_starts_empty() {
+  ! grep -vE '^#' "${REPO_DIR}/hermes-proxy/allowlist.example" || fail "example allows domains"
+  echo "${SVC_A}" >"${STUB_DOCKER_PS}"
+  run_script hermes on
+  assert_status 0
+  cmp -s "${SANDBOX}/hermes-proxy/allowlist" "${SANDBOX}/hermes-proxy/allowlist.example" || fail "Allowlist not created"
+}
+
+test_changed_allowlist_changes_the_proxy_definition() {
+  echo "${SVC_A}" >"${STUB_DOCKER_PS}"
+  run_script hermes on
+  printf '\n# mine\n.example.com\napi.example.org\n' >>"${SANDBOX}/hermes-proxy/allowlist"
+  run_script hermes on
+  assert_status 0
+  grep -qx 'api.example.org' "${SANDBOX}/hermes-proxy/allowlist" || fail "Allowlist overwritten"
+  local revisions
+  mapfile -t revisions < <(grep -A3 -- "up --detach --no-deps" "${STUB_LOG}" | sed -n 's/^docker-env HERMES_PROXY_REVISION=//p')
+  [[ "${#revisions[@]}" == 2 && -n "${revisions[0]}" ]] || fail "no revision passed: ${revisions[*]}"
+  [[ "${revisions[0]}" != "${revisions[1]}" ]] || fail "revision unchanged"
+}
+
+test_allowlist_refuses_what_is_not_a_domain() {
+  echo "${SVC_A}" >"${STUB_DOCKER_PS}"
+  local entry
+  for entry in https://example.com example.com/path '*.example.com' 192.168.1.1 example.com:443 localhost; do
+    : >"${STUB_LOG}"
+    echo "${entry}" >"${SANDBOX}/hermes-proxy/allowlist"
+    run_script hermes on
+    assert_status 1
+    assert_out_contains "not a domain"
+    assert_out_contains "${entry}"
+    assert_log_lacks "up --detach"
+  done
+}
+
+test_off_removes_relay_and_proxy() {
+  turn_on_gateway
+  run_script hermes off
+  assert_status 0
+  assert_log_contains "rm --stop --force hermes-gateway hermes-relay hermes-proxy"
 }
 
 run_tests
